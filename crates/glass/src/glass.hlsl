@@ -1,0 +1,268 @@
+// The material. Positions and lengths are in device pixels, origin at the top left of the drawing; colours are sRGB
+// values. The optics come from liquid-glass-rust (squircle profile, Snell's law at 1.5, split colours, melting boxes);
+// the body, the tint and the lens are made for a bar that people read all day: strong on the rim, calm in the middle.
+
+cbuffer Frame : register(b0) {
+    float4 res;      // width, height, pixels per unit, how many boxes
+    float4 look;     // exposure, already in sRGB values, where the drawing starts in the monitor
+    float4 desk;     // size of the monitor, presence, light mode (0 dark glass, 1 light glass)
+    float4 boxes[4]; // centre and half size
+    float4 shape[4]; // radius, corner exponent, glow, -
+    float4 glow[4];  // where the touch is
+    float4 a;        // bevel, depth, frost (blur level), how clear
+    float4 b;        // dispersion, light x, light y, melting distance
+    float4 c;        // shadow size, shadow strength, -, -
+    float4 tint;     // colour and how much
+    float4 lens;     // centre and half size
+    float4 lens_a;   // radius, exponent, bevel, depth
+    float4 lens_b;   // dispersion, presence, veil of light, -
+};
+cbuffer Step : register(b1) { float4 to; };  // size of the target
+
+Texture2D<float4> t0 : register(t0);
+SamplerState smp : register(s0);
+
+float lum(float3 k) { return dot(k, float3(0.2126, 0.7152, 0.0722)); }
+float top(float3 k) { return max(k.r, max(k.g, k.b)); }
+float3 grey(float3 k, float s) { return max(lerp(lum(k).xxx, k, s), 0.0); }
+float hash(float2 p) {
+    float3 q = frac(p.xyx * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return frac((q.x + q.y) * q.z);
+}
+
+float4 vs_full(uint i : SV_VertexID) : SV_Position { return float4(i == 1 ? 3.0 : -1.0, i == 2 ? -3.0 : 1.0, 0.0, 1.0); }
+
+// ---------------------------------------------------------------- what is behind
+
+float4 ps_desk(float4 at : SV_Position) : SV_Target {
+    // past the end of the monitor its last pixels go on, so that glass near the border has something to bend
+    float2 p = clamp(floor(at.xy) + look.zw, 0.0, desk.xy - 1.0);
+    float3 k = t0.Load(int3(p, 0)).rgb;
+    if (look.y > 0.5) return float4(k, 1.0);
+    k = saturate(k * look.x);
+    return float4(k <= 0.0031308 ? k * 12.92 : 1.055 * pow(abs(k), 1.0 / 2.4) - 0.055, 1.0);
+}
+// One step down, 13 taps: no shimmer.
+float4 ps_down(float4 at : SV_Position) : SV_Target {
+    float w, h;
+    t0.GetDimensions(w, h);
+    float2 px = 1.0 / float2(w, h);
+    float2 uv = at.xy / to.xy;
+    float4 s = t0.SampleLevel(smp, uv, 0) * 0.125;
+    [unroll] for (int y = -1; y <= 1; y++)
+        [unroll] for (int x = -1; x <= 1; x++)
+            if (x != 0 || y != 0) s += t0.SampleLevel(smp, uv + float2(x, y) * 2.0 * px, 0) * ((x == 0 || y == 0) ? 0.0625 : 0.03125);
+    s += (t0.SampleLevel(smp, uv + px, 0) + t0.SampleLevel(smp, uv - px, 0) + t0.SampleLevel(smp, uv + float2(px.x, -px.y), 0) + t0.SampleLevel(smp, uv + float2(-px.x, px.y), 0)) * 0.125;
+    return s;
+}
+// B-spline read of one level, so blurred areas never show texels.
+float3 cubic(float2 uv, float level) {
+    float2 size = max(floor(res.xy / exp2(level)), 1.0);
+    float2 p = uv * size - 0.5;
+    float2 f = frac(p);
+    p -= f;
+    float2 f2 = f * f, f3 = f2 * f;
+    float2 w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0;
+    float2 w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0;
+    float2 w3 = f3 / 6.0;
+    float2 w2 = 1.0 - w0 - w1 - w3;
+    float2 g0 = w0 + w1, g1 = w2 + w3;
+    float2 q = (p - 0.5 + w1 / g0) / size, r = (p + 1.5 + w3 / g1) / size;
+    return (t0.SampleLevel(smp, q, level).rgb * g0.x + t0.SampleLevel(smp, float2(r.x, q.y), level).rgb * g1.x) * g0.y
+         + (t0.SampleLevel(smp, float2(q.x, r.y), level).rgb * g0.x + t0.SampleLevel(smp, r, level).rgb * g1.x) * g1.y;
+}
+float3 back(float2 p, float level) {
+    float2 uv = p / res.xy;
+    if (level < 0.02) return t0.SampleLevel(smp, uv, 0).rgb;
+    float lo = floor(level), k = level - lo;
+    float3 u;
+    if (lo < 0.5) u = t0.SampleLevel(smp, uv, 0).rgb; else u = cubic(uv, lo);
+    if (k < 0.01) return u;
+    return lerp(u, cubic(uv, lo + 1.0), k);
+}
+
+// ---------------------------------------------------------------- shape and optics
+
+float rounded(float2 p, float4 box, float r, float n) {
+    float2 q = abs(p - box.xy) - box.zw + r;
+    float2 m = max(q, 0.0);
+    float k;
+    if (n < 2.01) k = length(m);
+    else if (m.x > 0.0 && m.y > 0.0) k = pow(pow(m.x, n) + pow(m.y, n), 1.0 / n);
+    else k = max(m.x, m.y);
+    return k + min(max(q.x, q.y), 0.0) - r;
+}
+// Neighbours flow into each other.
+float field(float2 p) {
+    float d = rounded(p, boxes[0], shape[0].x, shape[0].y);
+    float k = b.w;
+    int n = (int)res.w;
+    [loop] for (int i = 1; i < n; i++) {
+        float e = rounded(p, boxes[i], shape[i].x, shape[i].y);
+        float h = max(k - abs(d - e), 0.0) / max(k, 1e-4);
+        d = min(d, e) - h * h * k * 0.25;
+    }
+    return d;
+}
+float3 facing(float2 g) { // direction, and how certain it is
+    float l = length(g);
+    return l < 1e-4 ? 0.0 : float3(g / l, min(l, 1.0));
+}
+float3 normal(float2 p) {
+    return facing(float2(field(p + float2(1, 0)) - field(p - float2(1, 0)), field(p + float2(0, 1)) - field(p - float2(0, 1))) * 0.5);
+}
+float loupe(float2 p) { return rounded(p, lens, lens_a.x, lens_a.y); }
+float3 loupe_normal(float2 p) {
+    return facing(float2(loupe(p + float2(1, 0)) - loupe(p - float2(1, 0)), loupe(p + float2(0, 1)) - loupe(p - float2(0, 1))) * 0.5);
+}
+// Bend at t (0 on the rim, 1 where the glass becomes flat): h = (1 - (1 - t)^4)^(1/4), refracted at an index of 1.5.
+float2 snell(float2 n, float t) {
+    float v = 1.0 - t, v3 = v * v * v;
+    float slope = v3 / pow(max(1.0 - v3 * v, 0.0012), 0.75);
+    float3 ray = refract(float3(0, 0, -1), normalize(float3(n * slope, 1.0)), 1.0 / 1.5);
+    return ray.xy / max(-ray.z, 0.2);
+}
+float3 prism(float x) { return saturate(float3(1.0 - abs(x + 0.66) * 1.5, 1.0 - abs(x) * 1.5, 1.0 - abs(x - 0.66) * 1.5)); }
+
+// Dark body: keeps most of the light behind it and gains a little, tinted by its own hue; bright places are held down.
+float3 lifted(float3 k, float amount) {
+    float l = lum(k);
+    float3 s = grey(k, 1.30);
+    float3 hue = s / max(top(s), 0.06);
+    float high = max(l - 0.30, 0.0);
+    float3 y = s * 0.78 + amount * lerp(1.0, hue, 0.40 * smoothstep(0.0, 0.08, l));
+    return y * (1.0 - 0.95 * high * high / max(l * 0.78 + amount, 0.05));
+}
+
+// The bar at p, without looking at its outline: the lens calls it too, for places that are bent.
+float3 body(float2 p) {
+    float px = res.z;
+    float d = field(p);
+    float3 nn = normal(p);
+    float2 n = nn.xy;
+    float inside = max(-d, 0.0);
+    float t = saturate(inside / a.x);
+    float2 bend = snell(n, t) * a.y * nn.z;
+    float level = a.z * smoothstep(0.30, 1.0, t);
+    float3 k;
+    if (length(bend) < 0.6 * px) k = back(p + bend, level);
+    else {
+        float3 sum = 0.0, weight = 0.0;
+        [unroll] for (int i = 0; i < 6; i++) {
+            float x = (i + 0.5) / 3.0 - 1.0;
+            float3 w = prism(x);
+            sum += back(p + bend * (1.0 + x * b.x), level) * w;
+            weight += w;
+        }
+        k = sum / weight;
+    }
+    float l = lum(k);
+    float plain = smoothstep(0.0, 1.0, t);
+    // colour from the surroundings spills onto the surface
+    float3 around = back(p + n * 30.0 * px, 5.0);
+    float3 dark = lerp(lifted(k, lerp(0.07, 0.115, plain)), k * 0.90 + 0.055, a.w) + max(around - lum(around), 0.0) * 0.16;
+    float3 pale = lerp(grey(k, 1.28), 0.985, 0.56 * lerp(0.35, 1.0, plain) * (1.0 - 0.72 * a.w));
+    k = lerp(dark, pale, desk.w);
+    k = lerp(k, tint.rgb * (0.93 + 0.22 * l) + 0.04 * l, tint.a * lerp(0.82, 1.0, plain));
+
+    // thickness: a soft shade right behind the rim, on the side away from the light
+    k *= 1.0 - (0.02 + 0.09 * (0.5 - 0.5 * dot(n, b.yz))) * exp(-inside / (5.0 * px)) * (1.0 - 0.5 * desk.w);
+    float shine_in = 0.0;
+    int count = (int)res.w;
+    [loop] for (int j = 0; j < count; j++) {
+        float2 g = p - glow[j].xy;
+        float reach = 34.0 * px + 0.28 * min(boxes[j].z, 160.0 * px);
+        shine_in += shape[j].z * exp(-dot(g, g) / (2.0 * reach * reach));
+    }
+    k += shine_in * (0.24 + 0.20 * exp(-inside / (6.0 * px))) * (1.0 - 0.6 * k);
+
+    // rim: a hairline, strong facing the light and on the opposite side; it mirrors what is near
+    float a1 = pow(max(dot(n, b.yz), 0.0), 1.7), a2 = pow(max(dot(n, -b.yz), 0.0), 2.1);
+    float hair = exp(-pow(inside / (0.95 * px), 1.6)), halo = exp(-inside / (2.6 * px));
+    float3 mirror = back(p + n * 16.0 * px, 3.0);
+    float3 shine = lerp(1.0, mirror / max(top(mirror), 0.08), 0.30);
+    float rim = hair * (0.17 + 0.50 * a1 + 0.36 * a2) + halo * (0.045 + 0.10 * a1 + 0.07 * a2);
+    return k + (shine * 0.92 + mirror * 0.25) * rim * (1.0 - 0.45 * k);
+}
+
+// A drop lying on the bar: bends the bar itself, with everything the bar was already bending.
+float3 with_lens(float2 p, float3 under) {
+    float px = res.z;
+    float d = loupe(p);
+    float shade = 0.20 / (1.0 + exp((loupe(p - float2(0, 3.0 * px))) / (4.0 * px)));
+    float cover = saturate(0.5 - d) * saturate(lens_b.y);
+    float3 out_ = under * (1.0 - shade * lens_b.y * (1.0 - 0.6 * desk.w));
+    if (cover <= 0.0) return out_;
+    float3 nn = loupe_normal(p);
+    float inside = max(-d, 0.0);
+    float t = saturate(inside / lens_a.z);
+    float2 bend = snell(nn.xy, t) * lens_a.w * nn.z * lens_b.y;
+    float3 k;
+    if (length(bend) < 0.6 * px) k = body(p + bend);
+    else {
+        // three places are enough here: the bar below already splits colours by itself
+        k = float3(body(p + bend * (1.0 - lens_b.x)).r, body(p + bend).g, body(p + bend * (1.0 + lens_b.x)).b);
+    }
+    float v = saturate((p.y - lens.y) / lens.w * 0.5 + 0.5);
+    float veil = lens_b.z * lerp(0.62, 1.18, smoothstep(0.1, 0.95, v));
+    k = lerp(grey(k, 1.12), 1.0, veil);
+    k *= 1.0 - (0.03 + 0.10 * (0.5 - 0.5 * dot(nn.xy, b.yz))) * exp(-inside / (4.5 * px));
+    float a1 = pow(max(dot(nn.xy, b.yz), 0.0), 1.6), a2 = pow(max(dot(nn.xy, -b.yz), 0.0), 1.9);
+    float hair = exp(-pow(inside / (0.95 * px), 1.6)), halo = exp(-inside / (3.0 * px));
+    k += (hair * (0.20 + 0.55 * a1 + 0.40 * a2) + halo * (0.05 + 0.13 * a1 + 0.09 * a2)) * (1.0 - 0.4 * k);
+    return lerp(out_, k, cover);
+}
+
+// The finished glass and its shadow around it, premultiplied, for the compositor to lay over the real desktop.
+float4 ps_glass(float4 at : SV_Position) : SV_Target {
+    float2 p = at.xy;
+    float px = res.z, size = c.x;
+    float d = field(p);
+    float cover = saturate(0.5 - d);
+    float shade = 0.0;
+    if (cover < 1.0) {
+        shade = (0.34 / (1.0 + exp(field(p - float2(0, size * 0.42)) / (size * 0.30))) + 0.16 / (1.0 + exp(field(p - float2(0, 1.5 * px)) / (2.2 * px)))) * c.y;
+        // the tail must reach zero before the end of the drawing; the end of the monitor cuts it anyway
+        float3 rest = float3(p.x, res.x - p.x, p.y);
+        shade *= smoothstep(0.0, 20.0 * px, min(rest.x, min(rest.y, rest.z)));
+    }
+    float3 below = back(p, 5.0);
+    float4 around = float4(0.42 * shade * below * below / max(top(below), 0.05), shade);
+    if (cover <= 0.0) return around * desk.z;
+    float3 k = body(p);
+    if (lens_b.y > 0.001) k = with_lens(p, k);
+    k = saturate(k + (hash(p) - 0.5) / 255.0);
+    return lerp(around, float4(k, 1.0), cover) * desk.z;
+}
+
+// ---------------------------------------------------------------- what lies on the glass: icons and flat shapes
+
+struct Mark {
+    float4 pos : SV_Position;
+    float2 uv : TEXCOORD0;
+    nointerpolation float4 rect : TEXCOORD1;
+    nointerpolation float4 color : TEXCOORD2;
+    nointerpolation float4 more : TEXCOORD3; // radius, kind (0 shape, 1 picture, 2 soft shadow), softness, -
+};
+cbuffer One : register(b2) { float4 m_rect; float4 m_color; float4 m_more; };
+
+Mark vs_mark(uint i : SV_VertexID) {
+    float grow = m_more.y == 2.0 ? m_more.z * 3.0 : 1.0;
+    float2 k = float2(i & 1, i >> 1);
+    float2 p = m_rect.xy - grow + k * (m_rect.zw + 2.0 * grow);
+    Mark o;
+    o.pos = float4(p.x / res.x * 2.0 - 1.0, 1.0 - p.y / res.y * 2.0, 0, 1);
+    o.uv = (p - m_rect.xy) / m_rect.zw;
+    o.rect = m_rect;
+    o.color = m_color;
+    o.more = m_more;
+    return o;
+}
+float4 ps_mark(Mark m) : SV_Target {
+    if (m.more.y == 1.0) return any(m.uv < 0.0) || any(m.uv > 1.0) ? 0.0 : t0.Sample(smp, m.uv) * m.color.a * desk.z;
+    float2 half_ = m.rect.zw * 0.5;
+    float d = rounded(m.pos.xy, float4(m.rect.xy + half_, half_), min(m.more.x, min(half_.x, half_.y)), 2.0);
+    float cover = m.more.y == 2.0 ? 1.0 / (1.0 + exp(d / (m.more.z * 0.45))) : saturate(0.5 - d);
+    return float4(m.color.rgb, 1.0) * m.color.a * cover * desk.z;
+}

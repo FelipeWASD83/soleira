@@ -1,0 +1,13 @@
+[package]
+name = "soleira-proof"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The hard parts, proven one by one before anything is built on them"
+
+[dependencies]
+soleira-glass = { path = "../glass" }
+bytemuck = { workspace = true }
+image = { workspace = true }
+windows = { workspace = true }
+windows-core = { workspace = true }

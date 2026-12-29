@@ -1,0 +1,103 @@
+# Pesquisa: vestir a barra de tarefas do Windows 11 sem quebrar o Explorer
+Data: 2026-12-29 · Projeto: soleira · Windows 11 26H2, build 26300.10251
+
+## Pergunta
+Dá para ter barra transparente, vidro líquido atrás dos ícones nativos e uma doca de vidro com a bandeja do Windows, com o
+mínimo possível dentro do Explorer?
+
+## Recomendação
+- **Vidro e doca fora do Explorer**, em Direct3D 11, numa janela da Soleira logo atrás da barra.
+- **Fundo da captura:** `Windows.Graphics.Capture` do monitor com uma lista de janelas deixadas de fora
+  (`SetWindowExclusionList`). O vidro não se enxerga e continua aparecendo em prints e gravações.
+- **Transparência:** uma DLL mínima em C++ (`tap/`), pela porta oficial de diagnóstico do XAML, que só põe opacidade zero nos
+  retângulos do fundo e devolve o valor exato quando a Soleira fecha ou cai.
+- **Esconder os botões na doca:** região na janela da barra (`SetWindowRgn`), de fora, deixando só a bandeja.
+
+## Candidatos avaliados
+
+**Transparência pelo que o Windows oferece de fora** (`SetWindowCompositionAttribute`, DWM). Funcionava até o Windows 10. No
+11 o fundo é desenhado em XAML dentro do Explorer, e nenhuma janela de fora o alcança. Descartado.
+
+**XAML Diagnostics, a porta usada pelo TranslucentTB** (GPL-3.0, 2026.4). API oficial da Microsoft para ferramentas de XAML.
+Escolhido, com uma diferença: a árvore só é acompanhada durante a busca pelas peças. Acompanhar o tempo todo faz o Windows
+guardar registro de cada elemento que a barra cria. Nenhum código do TranslucentTB foi copiado.
+
+**Hooks de função, como no Windhawk** (GPL-3.0; cada mod com a sua licença). Dá muito mais poder e quebra mais: depende de
+símbolos da Microsoft a cada build e já causou laço de quedas nesta. Descartado para a base.
+
+**Trocar `Visibility` das peças.** Descartado de vez: `Collapsed` provocou laço de quedas ao iniciar o Explorer e "Layout
+cycle detected" na 26300. A Soleira só mexe em opacidade.
+
+**Vidro fora da captura com `WDA_EXCLUDEFROMCAPTURE`** (o jeito do Liquid Glass e da Orla). Some de prints, gravações e
+compartilhamento. Fica como plano B para um Windows sem a lista de exclusão.
+
+## O que se sabe de problema na 26300
+- TranslucentTB: quedas `0xC000027B` no `Windows.UI.Xaml.dll` (#1369, #1391), inclusive na 26300.10251 com gesto da Visão de
+  Tarefas; o autor atribui ao Windows. Ícones que somem ao trocar de área de trabalho virtual, mesmo só com "clear" (#1452).
+  Barra preta (#1453). Tempo esgotado ao ligar o PC (#1455).
+- Windhawk: #8769 (laço de quedas com `Collapsed`), #8878 (ciclo de layout na 26300.10251), #5049 (peça da bandeja mudou de
+  tipo na 26300), #9376 (região que deixa o clique passar atrapalha o esconder automático).
+- A 26H2 deixa mover e redimensionar a barra: o lado e a altura não podem ser supostos.
+
+## O que eu testei
+No PC de verdade (RTX 5070, 3440 × 1440 a 125%, 250 Hz, HDR ligado), com ninguém usando, sem injetar nada no Explorer. O
+TranslucentTB estava ligado e era ele quem deixava o fundo da barra transparente.
+
+| Prova | Resultado |
+| --- | --- |
+| Vidro atrás da barra nativa | Fica logo atrás dela, com os ícones nítidos por cima. Barra inteira e ilhas. |
+| Abrir o Iniciar | O vidro continua no lugar na foto. Numa das três vezes ele precisou ser recolocado atrás da barra. |
+| Prints com a lista de exclusão | O vidro aparece em `Windows.Graphics.Capture`, em GDI e na duplicação de tela. |
+| Prints com `WDA_EXCLUDEFROMCAPTURE` | O vidro some; ficam só os ícones. |
+| Doca com a bandeja nativa | A região deixa só a bandeja; a doca aparece no meio e o vidro atrás da bandeja. |
+| Volta | O recorte da barra voltou idêntico em todas as vezes, com as peças nas mesmas posições e o mesmo Explorer. |
+| Fundo claro e texto atrás | Com tema escuro, o vidro precisa continuar escuro: relógio e ícones nativos são brancos. |
+
+Custo (compilação final, 9 s cada; a placa é medida pelo contador do Windows):
+
+| Situação | Quadros por segundo | Placa: Soleira | Placa: compositor do Windows | Processador, de um núcleo |
+| --- | --- | --- | --- | --- |
+| Sem a Soleira | 0 | 0% | 8,5% e 9,4% | 0% |
+| Papel de parede animado, limite 60 | 30 | 0,5% | 9,7% | 1,4% |
+| Papel de parede animado, limite 250 | 30 | 0,7% | 10,9% | 0,7% |
+| Nada muda atrás do vidro | 0 (2 quadros em 9 s) | 0% | 10,0% | 1,6%, com a abertura |
+| Doca, papel de parede animado | 30 | 0,7% | 10,8% | 2,1% |
+
+Cada quadro custa perto de 0,2 ms de placa. Memória: 17 a 26 MB na RAM e 124 a 137 MB reservados.
+
+A DLL da transparência foi testada **só num processo de mentira** com XAML próprio (`tap/test/host.cpp`): escondeu em até 18
+ms, devolveu o valor exato (inclusive "nunca definido") e fez isso também com o programa morto à força, dez vezes. O retângulo
+com o mesmo nome fora do fundo não foi tocado.
+
+**Não testado:** a DLL no Explorer de verdade; Explorer reiniciando, travado ou caindo; Teams, Discord e OBS (só as três
+formas de captura que eles usam); vídeo protegido; clique na doca, que ainda é só desenho; congelar o fundo durante um print e
+usar só o papel de parede como fundo, que deixaram de ser necessários com a lista de exclusão; a área de trabalho inteira
+parada, porque o papel de parede dali é animado; horas seguidas de uso.
+
+## Descobertas que mudam as próximas etapas
+- Mesmo fora da captura, o vidro faz o Windows avisar que a tela mudou. Sem separar o próprio eco (`Echo`, em `eye.rs`), ele
+  se redesenhava 54 vezes por segundo em cima de um fundo parado.
+- Na 26300 a barra já nasce com uma região do tamanho dela. A volta precisa repor essa região, e não tirar.
+- Com HDR, a captura precisa ser em ponto flutuante, e o branco do Windows tem de ser descontado.
+- A pasta de fixados não tem todos os programas da barra (3 dos 5 daqui). A doca precisa de outra fonte para os da Loja.
+- Relógio e ícones nativos seguem o tema do Windows, não o fundo. Vidro claro com tema escuro fica ilegível.
+
+## Riscos e o que pode dar errado
+- A lista de exclusão da captura está nos metadados da build 26300 e **não achei documentação pública**. A Microsoft pode
+  mudar ou tirar. O programa precisa conferir a cada início e cair no plano B.
+- As peças do fundo são achadas por nome e classe (`BackgroundFill`, `BackgroundStroke`, dentro de
+  `Taskbar.TaskbarBackground`). Se mudarem, a DLL não acha nada e a barra fica original.
+- Qualquer DLL no Explorer pode ser o gatilho de um defeito do próprio Windows. Daí o freio de emergência da etapa b.
+- Custo de sair: baixo. Fechar a Soleira devolve tudo; nada é gravado no Windows.
+
+## Confirmado / inferência / incerto
+Confirmado: tudo da tabela de provas e a DLL no processo de mentira.
+Inferência: Teams, OBS e gravadores mostram o vidro, porque usam uma das três formas de captura testadas. Acompanhar a árvore
+só durante a busca evita o acúmulo que o TranslucentTB relata.
+Incerto: como a DLL se comporta dentro do Explorer desta build, e com o TranslucentTB ligado ao mesmo tempo.
+
+## Fontes
+- Metadados do Windows 26300 (`Windows.Graphics.Capture`) e `xamlOM.h` do SDK 10.0.26100: a API de exclusão e a porta do XAML.
+- github.com/TranslucentTB/TranslucentTB, issues #1369, #1391, #1416, #1452, #1453, #1455, #1459 e notas da 2026.4.
+- github.com/ramensoftware/windhawk-mods, issues #5049, #8769, #8878, #9376, #9401.
+- pureinfotech.com/windows-11-26h2-taskbar-move-resize: mover e redimensionar a barra.

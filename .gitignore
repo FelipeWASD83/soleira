@@ -1,0 +1,10 @@
+target/
+dist/
+build/
+*.log
+*.zip
+.env
+.env.*
+
+# personal, and this repository is public
+docs/pedido.md

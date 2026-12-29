@@ -1,0 +1,251 @@
+// The only piece of Soleira that enters the Explorer, and the only one in C++.
+//
+// Since Windows 11 the background of the taskbar is drawn by XAML inside the Explorer, and no window of another program
+// can reach it. The door is the official one for XAML tools ("XAML Diagnostics", xamlOM.h): Windows loads this DLL and
+// hands it the tree. It is C++ because neither that header nor Windows.UI.Xaml has a projection for Rust any more.
+//
+// It does one thing: finds the rectangles that paint the background and makes them transparent, remembering what they
+// had. It never draws, never removes and never collapses anything. When the program that asked ends, however it ends, the
+// rectangles go back to what they were. Any surprise is swallowed and counted.
+#include <windows.h>
+#include <ocidl.h>
+#include <xamlom.h>
+#undef GetCurrentTime
+#include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.Foundation.Collections.h>
+#include <winrt/Windows.UI.Core.h>
+#include <winrt/Windows.UI.Xaml.h>
+#include <winrt/Windows.UI.Xaml.Media.h>
+#include <winrt/Windows.UI.Xaml.Shapes.h>
+#include <atomic>
+#include <chrono>
+#include <memory>
+#include <mutex>
+#include <thread>
+#include <vector>
+#include "order.h"
+
+namespace wf = winrt::Windows::Foundation;
+namespace wx = winrt::Windows::UI::Xaml;
+using namespace soleira;
+
+// {6D7E2B54-0C3A-4B0E-9C41-5A1E5F0B7A21}
+static constexpr CLSID ME = {0x6d7e2b54, 0x0c3a, 0x4b0e, {0x9c, 0x41, 0x5a, 0x1e, 0x5f, 0x0b, 0x7a, 0x21}};
+static constexpr uint32_t VERSION = 1;
+
+#ifdef SOLEIRA_TEST
+static constexpr wchar_t PARENT[] = L"Windows.UI.Xaml.Controls.ContentControl"; // the stand-in has no taskbar classes
+#else
+static constexpr wchar_t PARENT[] = L"Taskbar.TaskbarBackground";
+#endif
+
+struct Paint {
+    InstanceHandle handle;
+    winrt::weak_ref<wx::Shapes::Rectangle> shape;
+    winrt::Windows::UI::Core::CoreDispatcher home{nullptr};
+    // only touched by its own thread. While it is hidden we hold it, not only its trace: XAML throws away the face of an
+    // element that nobody holds, and then there would be nobody to give the old value back to
+    wx::Shapes::Rectangle held{nullptr};
+    wf::IInspectable before{nullptr};
+    winrt::event_token leaving{};
+    bool bare = false;
+};
+
+static Page* page = nullptr;
+static std::mutex gate;
+static std::vector<std::shared_ptr<Paint>> paints;
+static std::atomic<bool> wanted{false};
+
+static void drop(Paint const* p) {
+    std::lock_guard lock(gate);
+    std::erase_if(paints, [&](auto& q) { return q.get() == p; });
+    if (page) page->found = (uint32_t)paints.size();
+}
+static void oops() {
+    if (page) InterlockedIncrement(&page->failed);
+}
+
+// On the thread of the taskbar.
+static bool belongs(wx::DependencyObject const& shape) {
+    auto at = shape;
+    for (int i = 0; i < 6 && at; i++) {
+        at = wx::Media::VisualTreeHelper::GetParent(at);
+        if (at && winrt::get_class_name(at) == PARENT) return true;
+    }
+    return false;
+}
+static void dress(std::shared_ptr<Paint> const& p, bool bare) noexcept try {
+    auto shape = p->held ? p->held : p->shape.get();
+    if (!shape) return drop(p.get());
+    if (p->bare == bare) return;
+    if (bare) {
+        if (!belongs(shape)) return;
+        p->before = shape.ReadLocalValue(wx::UIElement::OpacityProperty());
+        // a taskbar that goes away (a monitor was taken out) must not be held
+        p->leaving = shape.Unloaded([w = std::weak_ptr(p)](auto&&, auto&&) {
+            if (auto p = w.lock()) {
+                dress(p, false);
+                drop(p.get());
+            }
+        });
+        p->held = shape;
+        shape.Opacity(0.0);
+        p->bare = true;
+        InterlockedIncrement(&page->bare);
+    } else {
+        if (p->before == wx::DependencyProperty::UnsetValue()) shape.ClearValue(wx::UIElement::OpacityProperty());
+        else shape.SetValue(wx::UIElement::OpacityProperty(), p->before);
+        shape.Unloaded(p->leaving);
+        p->before = nullptr;
+        p->held = nullptr;
+        p->bare = false;
+        InterlockedDecrement(&page->bare);
+    }
+} catch (...) {
+    oops();
+}
+
+struct Watcher : winrt::implements<Watcher, IVisualTreeServiceCallback2, winrt::non_agile> {
+    winrt::com_ptr<IXamlDiagnostics> tools;
+    explicit Watcher(winrt::com_ptr<IXamlDiagnostics> t) : tools(std::move(t)) {}
+
+    HRESULT STDMETHODCALLTYPE OnVisualTreeChange(ParentChildRelation, VisualElement element, VisualMutationType kind) noexcept override try {
+        if (kind == Remove) {
+            std::lock_guard lock(gate);
+            std::erase_if(paints, [&](auto& p) { return p->handle == element.Handle && !p->bare; });
+            page->found = (uint32_t)paints.size();
+            return S_OK;
+        }
+        // hundreds of these go by: the name decides, and almost none has it
+        if (!element.Name || wcsncmp(element.Name, L"Background", 10) != 0) return S_OK;
+        if (wcscmp(element.Name, L"BackgroundFill") != 0 && wcscmp(element.Name, L"BackgroundStroke") != 0) return S_OK;
+        wf::IInspectable thing;
+        winrt::check_hresult(tools->GetIInspectableFromHandle(element.Handle, reinterpret_cast<::IInspectable**>(winrt::put_abi(thing))));
+        auto shape = thing.try_as<wx::Shapes::Rectangle>();
+        if (!shape) return S_OK;
+        auto p = std::make_shared<Paint>();
+        p->handle = element.Handle;
+        p->shape = shape;
+        p->home = shape.Dispatcher();
+        {
+            std::lock_guard lock(gate);
+            for (auto& q : paints)
+                if (q->shape.get() == shape) return S_OK;
+            paints.push_back(p);
+            page->found = (uint32_t)paints.size();
+        }
+        if (wanted) dress(p, true);
+        return S_OK;
+    } catch (...) {
+        oops();
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE OnElementStateChanged(InstanceHandle, VisualElementState, LPCWSTR) noexcept override { return S_OK; }
+};
+
+// Every known rectangle, each on its own thread, and waits a little for them.
+static void all(bool bare) {
+    std::vector<std::shared_ptr<Paint>> list;
+    {
+        std::lock_guard lock(gate);
+        list = paints;
+    }
+    for (auto& p : list) try {
+            auto done = std::make_shared<winrt::handle>(CreateEventW(nullptr, true, false, nullptr));
+            p->home.RunAsync(winrt::Windows::UI::Core::CoreDispatcherPriority::High, [p, bare, done] {
+                dress(p, bare);
+                SetEvent(done->get());
+            });
+            WaitForSingleObject(done->get(), 1000);
+        } catch (...) {
+            oops();
+        }
+}
+
+static std::timed_mutex chair;
+
+static void serve(winrt::com_ptr<IXamlDiagnostics> tools, Page* mine) noexcept try {
+    // one at a time: a program that fell and came back waits for the piece to finish undoing what the old one asked
+    std::unique_lock seat(chair, std::chrono::seconds(4));
+    if (!seat) return;
+    if (auto old = std::exchange(page, mine)) UnmapViewOfFile(old);
+    winrt::init_apartment(winrt::apartment_type::multi_threaded);
+    winrt::handle turn{OpenEventW(SYNCHRONIZE, false, TURN)}, done{OpenEventW(EVENT_MODIFY_STATE, false, DONE)};
+    winrt::handle owner{OpenProcess(SYNCHRONIZE, false, page->owner)};
+    if (!turn || !done || !owner) return;
+    auto tree = tools.as<IVisualTreeService>();
+    auto watcher = winrt::make_self<Watcher>(tools);
+    // The tree is only followed while looking for the rectangles: while somebody follows it, Windows keeps track of
+    // every element that the taskbar ever creates.
+    auto look = [&] {
+        {
+            std::lock_guard lock(gate);
+            std::erase_if(paints, [](auto& p) { return !p->bare; });
+        }
+        if (FAILED(tree->AdviseVisualTreeChange(watcher.get()))) return oops();
+        tree->UnadviseVisualTreeChange(watcher.get());
+    };
+    page->alive = VERSION;
+    HANDLE both[] = {turn.get(), owner.get()};
+    for (;;) {
+        uint32_t now = page->turn, wish = page->wish;
+        wanted = wish & BARE;
+        if (wish & SCAN) look();
+        all(wanted);
+        page->answered = now;
+        SetEvent(done.get());
+        if (WaitForMultipleObjects(2, both, false, INFINITE) != WAIT_OBJECT_0) break;
+    }
+    wanted = false;
+    all(false);
+    page->alive = 0;
+    SetEvent(done.get());
+} catch (...) {
+    oops();
+}
+
+struct Tap : winrt::implements<Tap, IObjectWithSite, winrt::non_agile> {
+    winrt::com_ptr<IUnknown> site;
+    HRESULT STDMETHODCALLTYPE SetSite(IUnknown* s) noexcept override try {
+        site.copy_from(s);
+        if (!s) return S_OK;
+        auto tools = site.as<IXamlDiagnostics>();
+        winrt::handle map{OpenFileMappingW(FILE_MAP_READ | FILE_MAP_WRITE, false, PAGE)};
+        if (!map) return S_OK;
+        auto view = (Page*)MapViewOfFile(map.get(), FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, sizeof(Page));
+        if (!view || view->magic != MAGIC) return S_OK;
+        std::thread(serve, tools, view).detach();
+        return S_OK;
+    } catch (...) {
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetSite(REFIID id, void** out) noexcept override {
+        *out = nullptr;
+        return site ? site->QueryInterface(id, out) : E_FAIL;
+    }
+};
+struct Factory : winrt::implements<Factory, IClassFactory> {
+    HRESULT STDMETHODCALLTYPE CreateInstance(IUnknown* outer, REFIID id, void** out) noexcept override try {
+        *out = nullptr;
+        if (outer) return CLASS_E_NOAGGREGATION;
+        return winrt::make<Tap>().as(id, out);
+    } catch (...) {
+        return winrt::to_hresult();
+    }
+    HRESULT STDMETHODCALLTYPE LockServer(BOOL) noexcept override { return S_OK; }
+};
+
+_Use_decl_annotations_ STDAPI DllGetClassObject(REFCLSID id, REFIID want, void** out) try {
+    *out = nullptr;
+    if (id != ME) return CLASS_E_CLASSNOTAVAILABLE;
+    return winrt::make<Factory>().as(want, out);
+} catch (...) {
+    return winrt::to_hresult();
+}
+// Threads of the Explorer may still be inside: it stays loaded, asleep, until the Explorer ends.
+_Use_decl_annotations_ STDAPI DllCanUnloadNow() { return S_FALSE; }
+
+BOOL WINAPI DllMain(HINSTANCE me, DWORD why, void*) {
+    if (why == DLL_PROCESS_ATTACH) DisableThreadLibraryCalls(me);
+    return TRUE;
+}

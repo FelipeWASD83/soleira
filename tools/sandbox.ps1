@@ -8,7 +8,7 @@ $in = "$root\build\sandbox-in"
 Remove-Item $in -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $in, $Out | Out-Null
 $Out = (Resolve-Path $Out).Path
-Copy-Item "$root\target\release\soleira-proof.exe", "$root\build\tap\soleira_tap.dll", "$PSScriptRoot\sandbox\inside.ps1" $in
+Copy-Item "$root\build\soleira-proof.exe", "$root\build\tap\soleira_tap.dll", "$PSScriptRoot\sandbox\inside.ps1" $in
 @"
 <Configuration>
   <Networking>Disable</Networking>

@@ -35,16 +35,17 @@ pub fn run(args: &[String]) -> Result<()> {
     let gpu = Gpu::away_from_the_big_card()?;
     println!("{}", gpu.name);
     let mut material = Material::new(&gpu)?;
-    let icons = dock::pinned(&gpu);
+    let bar = soleira_glass::monitor::all().first().and_then(crate::veil::bar_of);
+    let icons = bar.map_or_else(|| dock::pinned(&gpu), |b| dock::on_the_bar(&gpu, b));
     println!("{} pinned icons", icons.len());
     let k = 1.25;
     let (w, h) = (1500u32, 260u32);
     let given = args.get(1).and_then(|p| image::open(p).ok()).map(|i| i.to_rgba8());
-    let names: Vec<&str> = if given.is_some() { vec!["given"] } else { vec!["color", "dark", "light", "text"] };
+    let names: Vec<&str> = if given.is_some() { vec!["given"] } else { vec!["color", "dark", "light", "text", "smoke-light", "smoke-text", "smoke-color"] };
     for name in names {
         let back = match &given {
             Some(i) => image::imageops::crop_imm(i, (i.width().saturating_sub(w)) / 2, i.height().saturating_sub(h), w.min(i.width()), h.min(i.height())).to_image(),
-            None => wall(name, w, h),
+            None => wall(name.trim_start_matches("smoke-"), w, h),
         };
         let (w, h) = back.dimensions();
         let bgra: Vec<u8> = back.pixels().flat_map(|p| [p[2], p[1], p[0], 255]).collect();
@@ -59,20 +60,26 @@ pub fn run(args: &[String]) -> Result<()> {
             look.pale = pale;
             let bottom = hf - dock::LIFT * k;
             let bar = [hf - (48.0 + 6.0) * k, hf - 6.0 * k];
-            let round = 16.0 * k;
+            let round = 19.0 * k;
             let mut marks = Vec::new();
             let mut lens = None;
             let pieces = match shape {
                 "dock" | "wave" => {
-                    let d = dock::layout(icons.len(), cx, bottom, k, (shape == "wave").then_some((-60.0, 1.0)), Some(2.0), 1.7);
-                    marks = dock::marks(&d, &icons, k, bottom, ink);
-                    lens = d.lens;
+                    let d = dock::layout(icons.len(), cx, bottom, k, (shape == "wave").then_some((-60.0, 1.0)), Some(1.0), 1.55);
+                    marks = dock::marks(&d, &icons, k, bottom, ink, Some(1));
+                    lens = d.lens.map(|l| Lens { color: crate::veil::tinted(&icons, 1), ..l });
                     vec![d.panel]
                 }
                 "float" => vec![Piece::new([8.0 * k, bar[0], w as f32 - 8.0 * k, bar[1]], round)],
                 "islands" => vec![Piece::new([cx - 520.0, bar[0], cx + 200.0, bar[1]], round), Piece::new([cx + 330.0, bar[0], cx + 720.0, bar[1]], round)],
                 _ => vec![Piece::new([cx - 520.0, bar[0], cx + 200.0, bar[1]], round), Piece::new([cx + 214.0, bar[0], cx + 720.0, bar[1]], round)],
             };
+            if !matches!(shape, "dock" | "wave") {
+                // the native icons, only to judge the glass under them
+                for (i, icon) in icons.iter().enumerate() {
+                    marks.push(Mark::Picture { rect: [cx - 440.0 + i as f32 * 60.0, bar[0] + 15.0 * k, 24.0 * k, 24.0 * k], picture: &icon.picture, alpha: 1.0 });
+                }
+            }
             material.draw(&gpu, &out.levels[0], (w, h), k, &behind, &pieces, &look, lens.as_ref(), &marks, 1.0, true)?;
             let (_, _, bits) = gpu.read(&out.tex)?;
             // lay it over the background, as the compositor of Windows does

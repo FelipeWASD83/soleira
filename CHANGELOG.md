@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.0 (30/12/2026)
+
+**Novo**
+- A doca desenha os programas da barra de verdade, na mesma ordem, inclusive os da Loja.
+- O vidro em volta do programa ativo pega a cor do ícone dele.
+
+**Mudou**
+- O vidro ficou transparente: em fundo calmo mostra o desenho do papel de parede, e só embaça sobre texto e janelas.
+- A luz da borda vem de um lado e volta pelo outro, em vez de um contorno igual em toda a volta.
+- Ícones da doca do mesmo tamanho aparente, com sombra no formato de cada um, mais espaço entre eles e onda mais suave.
+- Ilhas e doca mais arredondadas.
+
+**Corrigido**
+- Em fundo escuro o vidro parecia uma placa cinza.
+- Com tema escuro sobre fundo claro, o vidro vira fumaça escura e os ícones brancos continuam legíveis.
+
 ## 0.1.1 (30/12/2026)
 
 **Mudou**

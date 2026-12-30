@@ -31,7 +31,7 @@ impl Piece {
 pub struct Look {
     pub bevel: f32,
     pub depth: f32,
-    /// blur radius in the middle of the glass
+    /// blur radius in the middle of the glass over text and windows; a quiet wallpaper is blurred much less
     pub frost: f32,
     /// 0 keeps text calm, 1 hides nothing
     pub clear: f32,
@@ -49,7 +49,7 @@ impl Look {
     /// For a bar of `height` units: strong rim, calm middle.
     pub fn bar(height: f32) -> Look {
         let bevel = (height * 0.36).min(26.0);
-        Look { bevel, depth: bevel * 2.05 + 8.0, frost: 7.0, clear: 0.0, dispersion: 0.20, light: [-0.5, -0.86], melt: 22.0, shadow: 20.0, shade: 0.75, tint: [0.0; 4], pale: 0.0 }
+        Look { bevel, depth: bevel * 2.2 + 9.0, frost: 9.0, clear: 0.0, dispersion: 0.17, light: [-0.42, -0.91], melt: 22.0, shadow: 22.0, shade: 0.85, tint: [0.0; 4], pale: 0.0 }
     }
 }
 
@@ -59,6 +59,8 @@ pub struct Lens {
     pub bevel: f32,
     pub depth: f32,
     pub veil: f32,
+    /// what the drop takes from the icon on it: colour and how much
+    pub color: [f32; 4],
     pub presence: f32,
 }
 
@@ -66,6 +68,8 @@ pub enum Mark<'a> {
     Shape { rect: [f32; 4], radius: f32, color: [f32; 4] },
     Shadow { rect: [f32; 4], radius: f32, color: [f32; 4], soft: f32 },
     Picture { rect: [f32; 4], picture: &'a Tex, alpha: f32 },
+    /// the shadow a picture throws, with its own outline
+    Cast { rect: [f32; 4], picture: &'a Tex, alpha: f32, soft: f32 },
 }
 
 #[repr(C)]
@@ -84,6 +88,7 @@ struct Frame {
     lens: [f32; 4],
     lens_a: [f32; 4],
     lens_b: [f32; 4],
+    lens_c: [f32; 4],
 }
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -184,6 +189,7 @@ impl Material {
             lens: [0.0, 0.0, 1.0, 1.0],
             lens_a: [1.0; 4],
             lens_b: [0.0; 4],
+            lens_c: [0.0; 4],
         };
         for (i, p) in pieces.iter().enumerate() {
             f.boxes[i] = [p.center[0], p.center[1], p.half[0], p.half[1]];
@@ -194,6 +200,7 @@ impl Material {
             f.lens = [l.piece.center[0], l.piece.center[1], l.piece.half[0], l.piece.half[1]];
             f.lens_a = [l.piece.radius, CORNER, l.bevel * k, l.depth * k];
             f.lens_b = [look.dispersion * 0.8, l.presence, l.veil, 0.0];
+            f.lens_c = l.color;
         }
         gpu.write(&self.frame, &f)?;
         let buffers = [Some(self.frame.clone()), Some(self.step.clone())];
@@ -224,6 +231,7 @@ impl Material {
                 Mark::Shape { rect, radius, color } => (rect, *color, [*radius, 0.0, 0.0, 0.0], None),
                 Mark::Shadow { rect, radius, color, soft } => (rect, *color, [*radius, 2.0, *soft, 0.0], None),
                 Mark::Picture { rect, picture, alpha } => (rect, [1.0, 1.0, 1.0, *alpha], [0.0, 1.0, 0.0, 0.0], Some(picture.srv.clone())),
+                Mark::Cast { rect, picture, alpha, soft } => (rect, [0.0, 0.0, 0.0, *alpha], [0.0, 3.0, *soft, 0.0], Some(picture.srv.clone())),
             };
             gpu.write(&self.one, &One { rect: *rect, color, more })?;
             unsafe {
@@ -244,7 +252,7 @@ mod test {
 
     #[test]
     fn the_numbers_have_the_layout_the_shader_expects() {
-        assert_eq!(size_of::<Frame>(), 16 * (3 + 3 * MOST + 7));
+        assert_eq!(size_of::<Frame>(), 16 * (3 + 3 * MOST + 8));
         assert_eq!(std::mem::offset_of!(Frame, a), 16 * (3 + 3 * MOST));
     }
 }

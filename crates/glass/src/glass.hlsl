@@ -9,13 +9,14 @@ cbuffer Frame : register(b0) {
     float4 boxes[4]; // centre and half size
     float4 shape[4]; // radius, corner exponent, glow, -
     float4 glow[4];  // where the touch is
-    float4 a;        // bevel, depth, frost (blur level), how clear
+    float4 a;        // bevel, depth, frost (blur level over a busy place), how clear
     float4 b;        // dispersion, light x, light y, melting distance
     float4 c;        // shadow size, shadow strength, -, -
     float4 tint;     // colour and how much
     float4 lens;     // centre and half size
     float4 lens_a;   // radius, exponent, bevel, depth
     float4 lens_b;   // dispersion, presence, veil of light, -
+    float4 lens_c;   // the colour the drop picks up from what lies on it, and how much
 };
 cbuffer Step : register(b1) { float4 to; };  // size of the target
 
@@ -39,9 +40,13 @@ float4 ps_desk(float4 at : SV_Position) : SV_Target {
     // past the end of the monitor its last pixels go on, so that glass near the border has something to bend
     float2 p = clamp(floor(at.xy) + look.zw, 0.0, desk.xy - 1.0);
     float3 k = t0.Load(int3(p, 0)).rgb;
-    if (look.y > 0.5) return float4(k, 1.0);
-    k = saturate(k * look.x);
-    return float4(k <= 0.0031308 ? k * 12.92 : 1.055 * pow(abs(k), 1.0 / 2.4) - 0.055, 1.0);
+    if (look.y < 0.5) {
+        k = saturate(k * look.x);
+        k = k <= 0.0031308 ? k * 12.92 : 1.055 * pow(abs(k), 1.0 / 2.4) - 0.055;
+    }
+    // alpha keeps the square of the light: its blurred copies tell how busy a place is
+    float l = lum(k);
+    return float4(k, l * l);
 }
 // One step down, 13 taps: no shimmer.
 float4 ps_down(float4 at : SV_Position) : SV_Target {
@@ -57,7 +62,7 @@ float4 ps_down(float4 at : SV_Position) : SV_Target {
     return s;
 }
 // B-spline read of one level, so blurred areas never show texels.
-float3 cubic(float2 uv, float level) {
+float4 cubic(float2 uv, float level) {
     float2 size = max(floor(res.xy / exp2(level)), 1.0);
     float2 p = uv * size - 0.5;
     float2 f = frac(p);
@@ -69,17 +74,17 @@ float3 cubic(float2 uv, float level) {
     float2 w2 = 1.0 - w0 - w1 - w3;
     float2 g0 = w0 + w1, g1 = w2 + w3;
     float2 q = (p - 0.5 + w1 / g0) / size, r = (p + 1.5 + w3 / g1) / size;
-    return (t0.SampleLevel(smp, q, level).rgb * g0.x + t0.SampleLevel(smp, float2(r.x, q.y), level).rgb * g1.x) * g0.y
-         + (t0.SampleLevel(smp, float2(q.x, r.y), level).rgb * g0.x + t0.SampleLevel(smp, r, level).rgb * g1.x) * g1.y;
+    return (t0.SampleLevel(smp, q, level) * g0.x + t0.SampleLevel(smp, float2(r.x, q.y), level) * g1.x) * g0.y
+         + (t0.SampleLevel(smp, float2(q.x, r.y), level) * g0.x + t0.SampleLevel(smp, r, level) * g1.x) * g1.y;
 }
 float3 back(float2 p, float level) {
     float2 uv = p / res.xy;
     if (level < 0.02) return t0.SampleLevel(smp, uv, 0).rgb;
     float lo = floor(level), k = level - lo;
     float3 u;
-    if (lo < 0.5) u = t0.SampleLevel(smp, uv, 0).rgb; else u = cubic(uv, lo);
+    if (lo < 0.5) u = t0.SampleLevel(smp, uv, 0).rgb; else u = cubic(uv, lo).rgb;
     if (k < 0.01) return u;
-    return lerp(u, cubic(uv, lo + 1.0), k);
+    return lerp(u, cubic(uv, lo + 1.0).rgb, k);
 }
 
 // ---------------------------------------------------------------- shape and optics
@@ -125,14 +130,43 @@ float2 snell(float2 n, float t) {
 }
 float3 prism(float x) { return saturate(float3(1.0 - abs(x + 0.66) * 1.5, 1.0 - abs(x) * 1.5, 1.0 - abs(x - 0.66) * 1.5)); }
 
-// Dark body: keeps most of the light behind it and gains a little, tinted by its own hue; bright places are held down.
-float3 lifted(float3 k, float amount) {
+// Where p is along the pieces, -1 on the left end and 1 on the right one. Light comes from a place, not from everywhere.
+float along(float2 p) {
+    float sum = 0.0, weight = 0.0;
+    int n = (int)res.w;
+    [loop] for (int i = 0; i < n; i++) {
+        float w = exp(-max(rounded(p, boxes[i], shape[i].x, shape[i].y), 0.0) / (3.0 * res.z)) + 1e-5;
+        sum += clamp((p.x - boxes[i].x) / boxes[i].z, -1.0, 1.0) * w;
+        weight += w;
+    }
+    return sum / weight;
+}
+float bell(float x) { return exp(-x * x); }
+
+// Dark glass. A dark place gains light by multiplying, so black stays black and what shines there shines more. A bright
+// place is held down until white text reads on it; pastels go to a cool smoke instead of a dirty version of themselves.
+float3 dark_body(float3 k, float3 wide, float plain) {
+    float near = lum(wide);
+    k *= 1.0 + 1.15 * (1.0 - smoothstep(0.02, 0.34, near));
+    // judged by the whole neighbourhood: a point between two colours is grey by accident
+    float high = top(wide), low = min(wide.r, min(wide.g, wide.b));
+    float vivid = smoothstep(0.05, 0.19, (high - low) / max(high, 0.05));
+    // on the rim the colours are the ones the glass itself split
+    float own = (top(k) - min(k.r, min(k.g, k.b))) / max(top(k), 0.05);
+    vivid = max(vivid, smoothstep(0.10, 0.45, own) * (1.0 - plain));
     float l = lum(k);
-    float3 s = grey(k, 1.30);
-    float3 hue = s / max(top(s), 0.06);
-    float high = max(l - 0.30, 0.0);
-    float3 y = s * 0.78 + amount * lerp(1.0, hue, 0.40 * smoothstep(0.0, 0.08, l));
-    return y * (1.0 - 0.95 * high * high / max(l * 0.78 + amount, 0.05));
+    float3 smoke = l * lerp(float3(0.965, 0.997, 1.052), wide / max(near, 0.05), 0.22);
+    k = lerp(smoke, grey(k, 1.22), lerp(1.0, vivid, smoothstep(0.25, 0.60, near)));
+    // the most light the middle may have: white on it stays above 5 to 1
+    float light = dot(pow(max(k, 0.0), 2.2), float3(0.2126, 0.7152, 0.0722));
+    float most = lerp(lerp(0.112, 0.170, vivid), lerp(0.084, 0.108, vivid), plain);
+    float held = light / pow(1.0 + pow(light / most, 3.0), 1.0 / 3.0);
+    k *= pow(held / max(light, 1e-5), 1.0 / 2.2);
+    return k + float3(0.017, 0.019, 0.023);
+}
+float3 pale_body(float3 k, float3 wide, float plain) {
+    float3 milk = lerp(0.985, wide / max(top(wide), 0.05), 0.10);
+    return lerp(grey(k, 1.35), milk, lerp(0.16, 0.62, plain) * (1.0 - 0.72 * a.w));
 }
 
 // The bar at p, without looking at its outline: the lens calls it too, for places that are bent.
@@ -143,8 +177,12 @@ float3 body(float2 p) {
     float2 n = nn.xy;
     float inside = max(-d, 0.0);
     float t = saturate(inside / a.x);
+    float plain = smoothstep(0.0, 1.0, t);
+    float4 wide = cubic(p / res.xy, 5.0);
+    // a quiet wallpaper stays sharp enough to be seen; text and windows melt into colour
+    float busy = smoothstep(0.05, 0.24, sqrt(max(wide.a - lum(wide.rgb) * lum(wide.rgb), 0.0)));
+    float level = lerp(min(a.z, 1.0), a.z, busy) * lerp(0.12, 1.0, smoothstep(0.15, 1.0, t));
     float2 bend = snell(n, t) * a.y * nn.z;
-    float level = a.z * smoothstep(0.30, 1.0, t);
     float3 k;
     if (length(bend) < 0.6 * px) k = back(p + bend, level);
     else {
@@ -158,16 +196,23 @@ float3 body(float2 p) {
         k = sum / weight;
     }
     float l = lum(k);
-    float plain = smoothstep(0.0, 1.0, t);
     // colour from the surroundings spills onto the surface
     float3 around = back(p + n * 30.0 * px, 5.0);
-    float3 dark = lerp(lifted(k, lerp(0.07, 0.115, plain)), k * 0.90 + 0.055, a.w) + max(around - lum(around), 0.0) * 0.16;
-    float3 pale = lerp(grey(k, 1.28), 0.985, 0.56 * lerp(0.35, 1.0, plain) * (1.0 - 0.72 * a.w));
-    k = lerp(dark, pale, desk.w);
+    float3 dark = lerp(dark_body(k, wide.rgb, plain), k * 0.90 + 0.055, a.w) + max(around - lum(around), 0.0) * 0.14;
+    k = lerp(dark, pale_body(k, wide.rgb, plain), desk.w);
     k = lerp(k, tint.rgb * (0.93 + 0.22 * l) + 0.04 * l, tint.a * lerp(0.82, 1.0, plain));
 
-    // thickness: a soft shade right behind the rim, on the side away from the light
-    k *= 1.0 - (0.02 + 0.09 * (0.5 - 0.5 * dot(n, b.yz))) * exp(-inside / (5.0 * px)) * (1.0 - 0.5 * desk.w);
+    // the lamp hangs to the left and above; what it loses at the top right comes back at the bottom
+    float u = along(p);
+    float lamp = 0.24 + 1.10 * bell((u + 0.52) / 0.48), back_lamp = 0.16 + 1.10 * bell((u - 0.58) / 0.42);
+    float facing_it = dot(n, b.yz) * nn.z;
+    float a1 = pow(max(facing_it, 0.0), 1.7) * lamp, a2 = pow(max(-facing_it, 0.0), 2.1) * back_lamp;
+
+    // roundness: light gathers under the lit edge, a shade behind the other one
+    float deep = exp(-inside / (0.42 * a.x));
+    float round_ = lerp(0.20, 0.06, desk.w);
+    k += (a1 * round_ + a2 * round_ * 0.55) * deep * (1.0 - k) * (1.0 - 0.75 * smoothstep(0.30, 0.80, lum(wide.rgb)));
+    k *= 1.0 - (0.03 + 0.20 * (0.5 - 0.5 * facing_it)) * exp(-pow((inside - 2.6 * px) / (2.6 * px), 2.0)) * (1.0 - 0.72 * desk.w);
     float shine_in = 0.0;
     int count = (int)res.w;
     [loop] for (int j = 0; j < count; j++) {
@@ -177,13 +222,13 @@ float3 body(float2 p) {
     }
     k += shine_in * (0.24 + 0.20 * exp(-inside / (6.0 * px))) * (1.0 - 0.6 * k);
 
-    // rim: a hairline, strong facing the light and on the opposite side; it mirrors what is near
-    float a1 = pow(max(dot(n, b.yz), 0.0), 1.7), a2 = pow(max(dot(n, -b.yz), 0.0), 2.1);
-    float hair = exp(-pow(inside / (0.95 * px), 1.6)), halo = exp(-inside / (2.6 * px));
-    float3 mirror = back(p + n * 16.0 * px, 3.0);
-    float3 shine = lerp(1.0, mirror / max(top(mirror), 0.08), 0.30);
-    float rim = hair * (0.17 + 0.50 * a1 + 0.36 * a2) + halo * (0.045 + 0.10 * a1 + 0.07 * a2);
-    return k + (shine * 0.92 + mirror * 0.25) * rim * (1.0 - 0.45 * k);
+    // rim: a hairline that lives of the lamp and of what is near, almost gone where neither reaches
+    float hair = exp(-pow(inside / (0.90 * px), 1.8)), halo = exp(-inside / (2.8 * px));
+    float3 mirror = back(p + n * 14.0 * px, 2.6);
+    float glint = lum(mirror);
+    float3 shine = lerp(1.0, mirror / max(top(mirror), 0.08), 0.35);
+    float rim = hair * (0.075 + 0.80 * a1 + 0.62 * a2) + halo * (0.012 + 0.21 * a1 + 0.17 * a2);
+    return k + (shine * rim + mirror * hair * (0.30 + 0.55 * saturate(1.0 - 3.0 * glint))) * (1.0 - 0.45 * k);
 }
 
 // A drop lying on the bar: bends the bar itself, with everything the bar was already bending.
@@ -205,12 +250,17 @@ float3 with_lens(float2 p, float3 under) {
         k = float3(body(p + bend * (1.0 - lens_b.x)).r, body(p + bend).g, body(p + bend * (1.0 + lens_b.x)).b);
     }
     float v = saturate((p.y - lens.y) / lens.w * 0.5 + 0.5);
-    float veil = lens_b.z * lerp(0.62, 1.18, smoothstep(0.1, 0.95, v));
-    k = lerp(grey(k, 1.12), 1.0, veil);
-    k *= 1.0 - (0.03 + 0.10 * (0.5 - 0.5 * dot(nn.xy, b.yz))) * exp(-inside / (4.5 * px));
-    float a1 = pow(max(dot(nn.xy, b.yz), 0.0), 1.6), a2 = pow(max(dot(nn.xy, -b.yz), 0.0), 1.9);
-    float hair = exp(-pow(inside / (0.95 * px), 1.6)), halo = exp(-inside / (3.0 * px));
-    k += (hair * (0.20 + 0.55 * a1 + 0.40 * a2) + halo * (0.05 + 0.13 * a1 + 0.09 * a2)) * (1.0 - 0.4 * k);
+    // light through a drop gathers at the far side; it takes the colour of the icon that lies on it
+    float3 light = lerp(1.0, lens_c.rgb, lens_c.a);
+    float2 from = (p - lens.xy) / lens.zw;
+    float pool = lens_b.z * (0.42 + 0.95 * smoothstep(-0.2, 1.0, v) * bell(from.x * 0.75));
+    k = lerp(grey(k, 1.12), light, pool * (1.0 - 0.35 * desk.w));
+    float facing_it = dot(nn.xy, b.yz) * nn.z;
+    k *= 1.0 - (0.03 + 0.16 * (0.5 - 0.5 * facing_it)) * exp(-pow((inside - 2.4 * px) / (2.6 * px), 2.0));
+    float a1 = pow(max(facing_it, 0.0), 1.8) * (0.35 + 0.65 * bell((from.x + 0.5) / 0.7));
+    float a2 = pow(max(-facing_it, 0.0), 2.0) * (0.30 + 0.70 * bell((from.x - 0.5) / 0.7));
+    float hair = exp(-pow(inside / (0.90 * px), 1.8)), halo = exp(-inside / (3.2 * px));
+    k += lerp(1.0, light, 0.45) * (hair * (0.10 + 0.78 * a1 + 0.62 * a2) + halo * (0.02 + 0.16 * a1 + 0.13 * a2)) * (1.0 - 0.4 * k);
     return lerp(out_, k, cover);
 }
 
@@ -243,12 +293,12 @@ struct Mark {
     float2 uv : TEXCOORD0;
     nointerpolation float4 rect : TEXCOORD1;
     nointerpolation float4 color : TEXCOORD2;
-    nointerpolation float4 more : TEXCOORD3; // radius, kind (0 shape, 1 picture, 2 soft shadow), softness, -
+    nointerpolation float4 more : TEXCOORD3; // radius, kind (0 shape, 1 picture, 2 soft shadow, 3 shadow of a picture), softness, -
 };
 cbuffer One : register(b2) { float4 m_rect; float4 m_color; float4 m_more; };
 
 Mark vs_mark(uint i : SV_VertexID) {
-    float grow = m_more.y == 2.0 ? m_more.z * 3.0 : 1.0;
+    float grow = m_more.y >= 2.0 ? m_more.z * 3.0 : 1.0;
     float2 k = float2(i & 1, i >> 1);
     float2 p = m_rect.xy - grow + k * (m_rect.zw + 2.0 * grow);
     Mark o;
@@ -261,6 +311,18 @@ Mark vs_mark(uint i : SV_VertexID) {
 }
 float4 ps_mark(Mark m) : SV_Target {
     if (m.more.y == 1.0) return any(m.uv < 0.0) || any(m.uv > 1.0) ? 0.0 : t0.Sample(smp, m.uv) * m.color.a * desk.z;
+    if (m.more.y == 3.0) {
+        // what covers the light is the figure itself: its alpha, looked at from many places around
+        float sum = 0.0, weight = 0.0;
+        [loop] for (int i = 0; i < 24; i++) {
+            float r = sqrt((i + 0.5) / 24.0), turn = i * 2.39996;
+            float2 q = m.uv + float2(cos(turn), sin(turn)) * r * 2.4 * m.more.z / m.rect.zw;
+            float w = exp(-2.2 * r * r);
+            if (all(q > 0.0) && all(q < 1.0)) sum += t0.SampleLevel(smp, q, 3.0).a * w;
+            weight += w;
+        }
+        return float4(m.color.rgb, 1.0) * m.color.a * (sum / weight) * desk.z;
+    }
     float2 half_ = m.rect.zw * 0.5;
     float d = rounded(m.pos.xy, float4(m.rect.xy + half_, half_), min(m.more.x, min(half_.x, half_.y)), 2.0);
     float cover = m.more.y == 2.0 ? 1.0 / (1.0 + exp(d / (m.more.z * 0.45))) : saturate(0.5 - d);

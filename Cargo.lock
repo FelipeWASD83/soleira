@@ -195,7 +195,7 @@ dependencies = [
 
 [[package]]
 name = "soleira-glass"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "bytemuck",
  "windows",
@@ -204,7 +204,7 @@ dependencies = [
 
 [[package]]
 name = "soleira-proof"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "bytemuck",
  "image",

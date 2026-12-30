@@ -48,6 +48,11 @@ pub fn bar_of(m: &monitor::Monitor) -> Option<HWND> {
     }
 }
 
+/// What the drop takes from the icon on it.
+pub fn tinted(icons: &[dock::Icon], i: usize) -> [f32; 4] {
+    icons.get(i).map_or([1.0, 1.0, 1.0, 0.0], |x| [x.color[0], x.color[1], x.color[2], 0.72])
+}
+
 static MOVED: AtomicU32 = AtomicU32::new(0);
 static LAST: AtomicU32 = AtomicU32::new(0);
 unsafe extern "system" fn order(_: HWINEVENTHOOK, _: u32, _: HWND, _: i32, _: i32, _: u32, time: u32) {
@@ -73,7 +78,7 @@ pub fn run(args: &[String], docked: bool) -> Result<()> {
     let gpu = Gpu::new(m.adapter.as_ref())?;
     let mut material = Material::new(&gpu)?;
     let k = m.scale;
-    let icons = if docked { dock::pinned(&gpu) } else { vec![] };
+    let icons = if docked { dock::on_the_bar(&gpu, tray) } else { vec![] };
 
     // the drawing: the bar, and room for the shadow above it
     let above = if docked { 150.0 } else { 40.0 };
@@ -103,22 +108,22 @@ pub fn run(args: &[String], docked: bool) -> Result<()> {
 
     let (gap, bottom) = (5.0 * k, h);
     let tall = (bar.bottom - bar.top) as f32;
-    let round = 17.0 * k;
+    let round = 19.0 * k;
     let mut look = Look::bar(if docked { dock::HEIGHT } else { tall / k - 6.0 });
     let t = crate::parts::tray(tray).unwrap_or_default();
-    let corner = Piece::new([(t.left - area.left) as f32 - 6.0 * k, h - tall + 3.0 * k, w - gap, h - 3.0 * k], round);
+    let corner = Piece::new([(t.left - area.left) as f32 - 9.0 * k, h - tall + 3.0 * k, w - gap, h - 3.0 * k], round);
     let mut lens = None;
     let mut marks = vec![];
     let pieces = if docked {
         let pointer = option::<f32>(args, "pointer").map(|x| (x * k, 1.0));
-        let d = dock::layout(icons.len(), w / 2.0, bottom - dock::LIFT * k, k, pointer, Some(1.0), 1.7);
-        marks = dock::marks(&d, &icons, k, bottom - dock::LIFT * k, [1.0; 3]);
-        lens = d.lens;
+        let d = dock::layout(icons.len(), w / 2.0, bottom - dock::LIFT * k, k, pointer, Some(1.0), 1.55);
+        marks = dock::marks(&d, &icons, k, bottom - dock::LIFT * k, [1.0; 3], Some(1));
+        lens = d.lens.map(|l| Lens { color: tinted(&icons, 1), ..l });
         if t.right > t.left { vec![d.panel, corner] } else { vec![d.panel] }
     } else if has(args, "islands") {
         // as wide as the programs, wherever they are
         let r = crate::parts::programs(tray).unwrap_or(RECT { left: bar.left + 400, right: bar.right - 400, ..bar });
-        vec![Piece::new([(r.left - area.left) as f32 - 5.0 * k, h - tall + 3.0 * k, (r.right - area.left) as f32 + 5.0 * k, h - 3.0 * k], round), corner]
+        vec![Piece::new([(r.left - area.left) as f32 - 9.0 * k, h - tall + 3.0 * k, (r.right - area.left) as f32 + 9.0 * k, h - 3.0 * k], round), corner]
     } else {
         vec![Piece::new([gap, h - tall + 3.0 * k, w - gap, h - 3.0 * k], round)]
     };

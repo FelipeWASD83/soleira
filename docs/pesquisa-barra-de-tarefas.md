@@ -78,6 +78,18 @@ fechado: a transparência veio da DLL da Soleira, na primeira vez dela no Explor
 | Fundo claro com tema escuro | Legível, mas cinza e apagado. É acerto da etapa b. |
 | Processador com blocos rolando | 24,6% de um núcleo, contra 1% a 4% nas outras. Uma medida só, com compilações abertas: conferir ao refazer o custo. |
 
+### O vidro refeito, só em memória (30/12/2026)
+A versão 0.2.0 ainda não foi fotografada na tela real nem teve o custo medido. O contraste é do branco sobre a faixa do meio das
+ilhas, onde ficam relógio e ícones, no pior ponto de cada foto.
+
+| Fundo | Pior ponto | Mediana |
+| --- | --- | --- |
+| Papel de parede quase preto | 8,5:1 | 17,2:1 |
+| Escuro | 11,5:1 | 12,3:1 |
+| Colorido forte | 4,6:1 | 5,8:1 |
+| Claro, com tema escuro | 5,9:1 | 6,7:1 |
+| Blocos de texto, com tema escuro | 6,4:1 | 7,1:1 |
+
 ### Na tela real (29/12/2026)
 No mesmo PC, com ninguém usando, sem injetar nada no Explorer. O TranslucentTB estava ligado e era ele quem deixava o fundo da
 barra transparente. O vidro ainda tinha o defeito: valem as posições, as voltas e as formas de captura, não a aparência.
@@ -119,7 +131,8 @@ parada, porque o papel de parede dali é animado; horas seguidas de uso.
 - Mesmo fora da captura, desenhar o vidro faz o Windows avisar que a tela mudou. O `Echo`, em `eye.rs`, separa esse aviso.
 - Na 26300 a barra já nasce com uma região do tamanho dela. A volta precisa repor essa região, e não tirar.
 - Com HDR, a captura precisa ser em ponto flutuante, e o branco do Windows tem de ser descontado.
-- A pasta de fixados não tem todos os programas da barra (3 dos 5 daqui). A doca precisa de outra fonte para os da Loja.
+- A pasta de fixados não tem todos os programas da barra (3 dos 5 daqui). Os botões da barra dizem o
+  AppUserModelID de cada programa pela acessibilidade (`Appid: ...` no `AutomationId`), na ordem, e `shell:AppsFolder` dá o ícone.
 - Relógio e ícones nativos seguem o tema do Windows, não o fundo. Vidro claro com tema escuro fica ilegível.
 
 ## Riscos e o que pode dar errado

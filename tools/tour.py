@@ -58,7 +58,7 @@ def main():
             subprocess.run([APP, "--style", style, "--monitor", "all"], env=ENV)
             wait(2.2)
             shot(f"{i}-{style}")
-        subprocess.Popen([PROOF, "film", os.path.join(OUT, "film.png"), "frames=14", "every=30", "tall=90"])
+        subprocess.Popen([PROOF, "film", os.path.join(OUT, "film.png"), "frames=50", "every=30", "tall=90"])
         wait(0.4)
         subprocess.run([APP, "--style", "floating-glass", "--monitor", "all"], env=ENV)
         wait(2.5)

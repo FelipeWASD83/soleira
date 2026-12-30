@@ -10,8 +10,8 @@ inglês; tela em português e inglês; documentação e commits em português.
 ## Onde está
 
 Etapas a (provas) e b (os sete estilos da barra, um por monitor, com freio e volta) prontas; versão 0.3.1. A b passou em todas
-as baterias do Windows Sandbox. Na tela real, a 0.3.0 mostrou defeitos, corrigidos na 0.3.1; falta repetir o passeio
-(`tools/tour.py`) com ela. Faltam: c (doca), d (situações e cor que acompanha), e (janela, meus estilos,
+as baterias do Windows Sandbox. Na tela real, a 0.3.0 mostrou defeitos, corrigidos na 0.3.1, que passou no
+passeio (`tools/tour.py`) nos dois monitores. Falta o aval dele. Faltam: c (doca), d (situações e cor que acompanha), e (janela, meus estilos,
 atalhos, instalador), f (Desktop Glow). **Cada etapa só começa com o aval dele.** Falta também refazer o custo com
 `tools/cost.py`, com a placa livre. Resultados e números em `docs/pesquisa-barra-de-tarefas.md`: ler antes de mudar qualquer
 decisão daqui.

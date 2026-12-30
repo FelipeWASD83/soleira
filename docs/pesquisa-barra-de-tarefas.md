@@ -164,6 +164,10 @@ máximo 1 em 255). Três defeitos, que o Sandbox não mostrou:
 | Soluço de 60 a 120 ms na troca, mesmo com a placa pronta | Abrir a captura e dar o primeiro quadro | A forma muda no fosco e o vidro só nasce com tudo parado |
 | Números do RivaTuner sobre a barra | Ele entra em todo programa que desenha: 13.489 pontos escritos (`overlay`) | Export documentado por ele: 0 pontos, com ele dentro do processo |
 
+Segunda rodada (0.3.1): os sete estilos certos nos dois monitores, volta com 0 ponto diferente, sem números do RivaTuner e nenhuma
+volta do laço acima de 50 ms com a barra em movimento (uma de 58 ms, parada). O filme da troca terminou antes de ela começar: na tela
+real, a troca em movimento ainda não foi vista quadro a quadro, só no Sandbox.
+
 ## Descobertas que mudam as próximas etapas
 - **Só janela visível entra na lista de exclusão.** Escondida, o Windows aceita e ignora. Depois de aceita, sobrevive a esconder
   e mostrar de novo. Explorer reiniciado tem barra nova: a lista precisa ser entregue outra vez.

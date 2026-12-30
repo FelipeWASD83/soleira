@@ -22,6 +22,7 @@ use windows::Win32::Graphics::Dxgi::IDXGIDevice;
 use windows::Win32::System::Threading::{CreateEventW, SetEvent};
 use windows::Win32::System::WinRT::Direct3D11::{CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess};
 use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
+use windows::Win32::UI::WindowsAndMessaging::IsWindowVisible;
 use windows::core::*;
 
 /// In the metadata of build 26300, not in the SDK yet. It takes a list of windows to leave out of one capture; nobody
@@ -138,8 +139,13 @@ impl Eye {
         if monitor.hdr { DirectXPixelFormat::R16G16B16A16Float } else { DirectXPixelFormat::B8G8R8A8UIntNormalized }
     }
 
-    /// Leaves these windows out of what the glass sees. An error means that this Windows cannot do it.
+    /// Leaves these windows out of what the glass sees. An error means that this Windows cannot do it. They must be
+    /// showing: Windows says yes to a hidden window and then ignores it (measured by `soleira-proof selfie`), and the
+    /// glass that sees itself burns into a flat color. Ask again each time one of them is shown.
     pub fn leave_out(&self, list: &[HWND]) -> Result<()> {
+        if list.iter().any(|h| unsafe { !IsWindowVisible(*h).as_bool() }) {
+            return Err(fail("a hidden window cannot be left out"));
+        }
         let list: IIterable<WindowId> = list.iter().map(|h| WindowId { Value: h.0 as u64 }).collect::<Vec<_>>().into();
         let mut turn = 0;
         unsafe { self.session.cast::<filter::IDisplayGraphicsCaptureSession>()?.SetWindowExclusionList(list.as_raw(), &mut turn).ok() }

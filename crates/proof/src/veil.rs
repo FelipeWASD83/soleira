@@ -79,12 +79,21 @@ pub fn run(args: &[String], docked: bool) -> Result<()> {
     let above = if docked { 150.0 } else { 40.0 };
     let area = RECT { left: bar.left, top: bar.top - (above * k) as i32, right: bar.right, bottom: bar.bottom };
     // a window of ours under everything, so that what is behind the glass is known
-    let _cover = option::<String>(args, "cover").map(|c| cover::Cover::new(&c, RECT { top: area.top - 200, ..area }));
+    let _cover = option::<String>(args, "cover").map(|c| cover::Cover::new(&c, RECT { top: area.top - 200, ..area }, has(args, "moving")));
     let before = has(args, "region").then(|| region::cut(tray)).transpose()?;
     let mut surface = Surface::new(&gpu, area, false)?;
     let (w, h) = (surface.width as f32, surface.height as f32);
 
     let mut eye = Eye::open(&gpu, &m, area, fps)?;
+    // on the screen before anything else, still empty: only a window that shows can be left out of the capture
+    let to = surface.target(&gpu)?;
+    gpu.clear(&to, [0.0; 4]);
+    surface.present().ok()?;
+    if !has(args, "unseen") {
+        surface.behind(tray)?;
+        surface.show(true);
+        surface.behind(tray)?;
+    }
     if has(args, "nofilter") {
         println!("hidden from captures: {}", surface.hide_from_captures(true));
     } else {
@@ -122,7 +131,7 @@ pub fn run(args: &[String], docked: bool) -> Result<()> {
     let start = Instant::now();
     let used = watch::cpu();
     let mut meter = Meter::new(&gpu)?;
-    let (mut drawn, mut owed, mut shown, mut out_of_place, mut busy) = (0u32, false, false, 0u32, false);
+    let (mut drawn, mut owed, mut shown, mut out_of_place, mut busy) = (0u32, false, false, 0u32, !has(args, "unseen"));
     let mut worst = 0.0f64;
     let mut last_frame = Instant::now();
     let mut photo_due = picture.is_some();
@@ -152,12 +161,6 @@ pub fn run(args: &[String], docked: bool) -> Result<()> {
         }
         if owed && !busy {
             owed = false;
-            // before the first picture: one given to a hidden window never rings back
-            if !shown && !has(args, "unseen") {
-                surface.behind(tray)?;
-                surface.show(true);
-                surface.behind(tray)?;
-            }
             shown = true;
             let to = surface.target(&gpu)?;
             meter.begin(&gpu);

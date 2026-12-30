@@ -9,16 +9,17 @@ inglês; tela em português e inglês; documentação e commits em português.
 
 ## Onde está
 
-Etapa a (provas). Vidro atrás da barra e doca com a bandeja nativa: provados na tela real. Barra transparente pela DLL: provada
-só no processo de mentira, **falta o Windows Sandbox**. Nada das etapas b a f existe. Resultados e números em
+Etapa a (provas). A DLL da transparência, o vidro atrás da barra e a doca com a bandeja nativa passaram no Windows Sandbox, juntos
+e com quedas (30/12/2026). Na tela real, as fotos e o custo de 29/12 são de um vidro com defeito (se enxergava) e precisam ser
+refeitos com `tools/prove.py` e `tools/cost.py`. Nada das etapas b a f existe. Resultados e números em
 `docs/pesquisa-barra-de-tarefas.md`: ler antes de mudar qualquer decisão daqui.
 
 ## Regras que não se quebram
 
 - Só `tap/` entra no Explorer. Vidro e doca ficam no processo da Soleira.
 - `tap/` só muda opacidade, guarda o valor de antes e devolve. **Nunca `Visibility`**: já causou laço de quedas nesta build.
-- Teste que pode derrubar o Explorer roda só no Sandbox (`tools/sandbox.ps1`). A DLL não entra no Explorer do PC antes de
-  passar lá.
+- Teste que pode derrubar o Explorer roda só no Sandbox (`tools/sandbox.ps1`). A DLL só entra no Explorer do PC na versão que
+  passou lá, e nunca com o TranslucentTB ligado.
 - Na tela real, só pelo `tools/prove.py`: ele espera 5 minutos sem ninguém e para no primeiro toque.
 - Nunca fechar o TranslucentTB nem outro programa da pessoa.
 - Não copiar código do TranslucentTB nem do Windhawk (GPL-3.0). Estudar pode.
@@ -32,7 +33,8 @@ só no processo de mentira, **falta o Windows Sandbox**. Nada das etapas b a f e
 - `crates/proof`: as provas. `veil.rs` é o vidro na tela real, `dock.rs` o desenho da doca, `region.rs` corta a barra e devolve,
   `bare.rs` conversa com a DLL, `parts.rs` acha as peças pela acessibilidade, `shot.rs` tira foto como outro programa.
 - `tap/`: a DLL. `order.h` é a conversa (repetida em `bare.rs`); `test/host.cpp` é o Explorer de mentira.
-- `tools/`: `cargo-idle.ps1` (compila sem pesar), `build-tap.cmd [test]`, `test-tap.sh`, `prove.py`, `cost.py`, `sandbox.ps1`.
+- `tools/`: `cargo-idle.ps1` (compila sem pesar), `build-tap.cmd [test]`, `test-tap.sh`, `prove.py`, `cost.py`,
+  `sandbox.ps1 -Battery inside|together` (quedas; tudo junto) e `in-sandbox.sh` (um comando no Sandbox já aberto).
 
 ## Como rodar
 
@@ -43,6 +45,9 @@ só no processo de mentira, **falta o Windows Sandbox**. Nada das etapas b a f e
 
 ## Armadilhas
 
+- **Só janela visível pode ficar fora da captura.** Com ela escondida o Windows diz "ok" e ignora, e o vidro se enxerga até virar
+  cor chapada. Mostrar primeiro, `leave_out` depois, e conferir com `soleira-proof selfie`. Foto de vidro só vale depois de
+  centenas de quadros: com um quadro o defeito não aparece.
 - O objeto de espera do swapchain se apaga ao ser esperado: usar o retorno da espera, não perguntar de novo. E a janela precisa
   aparecer antes do primeiro quadro.
 - XAML descarta o rosto de um elemento que ninguém segura: a DLL segura o retângulo enquanto ele está escondido.

@@ -1,21 +1,6 @@
 # Runs inside the Windows Sandbox, never on the real computer: the proofs that may bring the Explorer down.
 # In: C:\soleira\in (read only: the proof and the piece). Out: C:\soleira\out.
-$ErrorActionPreference = 'Continue'
-if ($env:USERNAME -ne 'WDAGUtilityAccount') { throw 'only inside the Sandbox' }
-$out = 'C:\soleira\out'
-$here = 'C:\proof'
-New-Item -ItemType Directory -Force $here | Out-Null
-Copy-Item C:\soleira\in\* $here -Recurse -Force
-Set-Location $here
-$exe = "$here\soleira-proof.exe"
-$dll = "dll=$here\soleira_tap.dll"
-$log = "$out\log.txt"
-function Say($t) { "$(Get-Date -Format HH:mm:ss) $t" | Out-File $log -Append -Encoding utf8 }
-function Shot($n) { & $exe shot "$out\$n.png" way=gdi tall=140 | Out-Null }
-function Run($what, [string[]]$a) { Say "== $what"; (& $exe @a) 2>&1 | ForEach-Object { Say "   $_" } }
-function Shell { Get-Process explorer -ErrorAction SilentlyContinue | Sort-Object StartTime | Select-Object -First 1 }
-function Falls { @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Id = 1000, 1002 } -ErrorAction SilentlyContinue | Where-Object { $_.Message -match 'explorer.exe' }).Count }
-Add-Type -Namespace N -Name P -MemberDefinition '[DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr h); [DllImport("ntdll.dll")] public static extern int NtResumeProcess(IntPtr h);'
+. $PSScriptRoot\common.ps1
 
 Start-Sleep 12
 Say "Windows $((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').CurrentBuild).$((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').UBR), explorer $((Shell).Id)"
@@ -40,7 +25,7 @@ Start-Sleep 2; Shot '05-back-after-frozen'
 
 # the program asks while the Explorer is frozen
 $e = Shell; [void][N.P]::NtSuspendProcess($e.Handle)
-$p = Start-Process $exe -ArgumentList 'bare', 'seconds=2', $dll -PassThru -NoNewWindow -RedirectStandardOutput "$out\asked-frozen.txt"
+$p = Start-Process $exe -ArgumentList 'bare', 'seconds=2', $dll -PassThru -NoNewWindow -RedirectStandardOutput "$out\asked-frozen.txt" -RedirectStandardError "$out\asked-frozen-error.txt"
 Start-Sleep 5; [void][N.P]::NtResumeProcess($e.Handle); $p.WaitForExit(30000) | Out-Null; Start-Sleep 1; Shot '06-back-after-asking-frozen'
 
 # the Explorer restarts with the piece inside

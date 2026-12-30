@@ -40,6 +40,32 @@ compartilhamento. Fica como plano B para um Windows sem a lista de exclusão.
 - A 26H2 deixa mover e redimensionar a barra: o lado e a altura não podem ser supostos.
 
 ## O que eu testei
+
+**Correção de 30/12/2026.** As fotos e os custos da tela real em 29/12 são de um vidro que **se enxergava**: a lista de exclusão
+era entregue com a janela ainda escondida, e o Windows responde "ok" e ignora. Com um quadro só não aparecia; com centenas, o
+vidro virava uma cor chapada (azul, rosa). Corrigido e provado no Windows Sandbox; **a tabela de custo abaixo precisa ser refeita
+na tela real**.
+
+### No Windows Sandbox (30/12/2026)
+O `explorer.exe` e o `Taskbar.View.dll` de lá são idênticos, byte a byte, aos do PC (o Sandbox se apresenta como 26100, com a
+mesma revisão 10251). Baterias em `tools/sandbox/`.
+
+| Prova | Resultado |
+| --- | --- |
+| DLL no Explorer de verdade | Fundo transparente em 4 a 97 ms; na volta, a foto é idêntica à original, pixel por pixel. |
+| Programa morto à força, dez vezes seguidas | A barra volta sozinha, idêntica. |
+| Explorer congelado enquanto o programa morre | A barra volta quando ele acorda. |
+| Pedido com o Explorer congelado | O Windows recusa na hora ("não encontrado"), nada muda, e o pedido seguinte funciona. |
+| Explorer lento (acordado 10% do tempo) | Funciona e volta. |
+| Explorer reiniciado com a DLL dentro | O novo nasce com a barra original e aceita a DLL. Reaplicar sozinho é da etapa b. |
+| Trocar o tema com a barra transparente | Continua transparente; a volta é a do tema novo. |
+| Janela maximizada e Iniciar aberto | A transparência continua, e o vidro também. |
+| DLL, vidro, ilhas e doca juntos | Funcionam nos dois temas. |
+| O vidro se enxerga? (`soleira-proof selfie`) | 0% com a janela visível ao entregar a lista; 50% a 100% com ela escondida. |
+| Fundo colorido e texto rolando | 160 quadros em 5 s e o vidro fiel ao que está atrás. |
+| Quedas do Explorer registradas | Nenhuma. |
+
+### Na tela real (29/12/2026)
 No PC de verdade (RTX 5070, 3440 × 1440 a 125%, 250 Hz, HDR ligado), com ninguém usando, sem injetar nada no Explorer. O
 TranslucentTB estava ligado e era ele quem deixava o fundo da barra transparente.
 
@@ -53,7 +79,7 @@ TranslucentTB estava ligado e era ele quem deixava o fundo da barra transparente
 | Volta | O recorte da barra voltou idêntico em todas as vezes, com as peças nas mesmas posições e o mesmo Explorer. |
 | Fundo claro e texto atrás | Com tema escuro, o vidro precisa continuar escuro: relógio e ícones nativos são brancos. |
 
-Custo (compilação final, 9 s cada; a placa é medida pelo contador do Windows):
+Custo (**a refazer**, ver a correção acima; 9 s cada; a placa é medida pelo contador do Windows):
 
 | Situação | Quadros por segundo | Placa: Soleira | Placa: compositor do Windows | Processador, de um núcleo |
 | --- | --- | --- | --- | --- |
@@ -65,18 +91,19 @@ Custo (compilação final, 9 s cada; a placa é medida pelo contador do Windows)
 
 Cada quadro custa perto de 0,2 ms de placa. Memória: 17 a 26 MB na RAM e 124 a 137 MB reservados.
 
-A DLL da transparência foi testada **só num processo de mentira** com XAML próprio (`tap/test/host.cpp`): escondeu em até 18
+Antes do Sandbox, a DLL da transparência foi testada num processo de mentira com XAML próprio (`tap/test/host.cpp`): escondeu em até 18
 ms, devolveu o valor exato (inclusive "nunca definido") e fez isso também com o programa morto à força, dez vezes. O retângulo
 com o mesmo nome fora do fundo não foi tocado.
 
-**Não testado:** a DLL no Explorer de verdade; Explorer reiniciando, travado ou caindo; Teams, Discord e OBS (só as três
+**Não testado:** a DLL no Explorer do PC, onde o TranslucentTB está ligado (dois vestindo a mesma barra brigam); Teams, Discord e OBS (só as três
 formas de captura que eles usam); vídeo protegido; clique na doca, que ainda é só desenho; congelar o fundo durante um print e
 usar só o papel de parede como fundo, que deixaram de ser necessários com a lista de exclusão; a área de trabalho inteira
 parada, porque o papel de parede dali é animado; horas seguidas de uso.
 
 ## Descobertas que mudam as próximas etapas
-- Mesmo fora da captura, o vidro faz o Windows avisar que a tela mudou. Sem separar o próprio eco (`Echo`, em `eye.rs`), ele
-  se redesenhava 54 vezes por segundo em cima de um fundo parado.
+- **Só janela visível entra na lista de exclusão.** Escondida, o Windows aceita e ignora. Depois de aceita, sobrevive a esconder
+  e mostrar de novo. Explorer reiniciado tem barra nova: a lista precisa ser entregue outra vez.
+- Mesmo fora da captura, desenhar o vidro faz o Windows avisar que a tela mudou. O `Echo`, em `eye.rs`, separa esse aviso.
 - Na 26300 a barra já nasce com uma região do tamanho dela. A volta precisa repor essa região, e não tirar.
 - Com HDR, a captura precisa ser em ponto flutuante, e o branco do Windows tem de ser descontado.
 - A pasta de fixados não tem todos os programas da barra (3 dos 5 daqui). A doca precisa de outra fonte para os da Loja.
@@ -91,10 +118,10 @@ parada, porque o papel de parede dali é animado; horas seguidas de uso.
 - Custo de sair: baixo. Fechar a Soleira devolve tudo; nada é gravado no Windows.
 
 ## Confirmado / inferência / incerto
-Confirmado: tudo da tabela de provas e a DLL no processo de mentira.
+Confirmado: tudo das tabelas de provas; a transparência e as voltas, no Sandbox.
 Inferência: Teams, OBS e gravadores mostram o vidro, porque usam uma das três formas de captura testadas. Acompanhar a árvore
 só durante a busca evita o acúmulo que o TranslucentTB relata.
-Incerto: como a DLL se comporta dentro do Explorer desta build, e com o TranslucentTB ligado ao mesmo tempo.
+Incerto: a DLL com o TranslucentTB ligado ao mesmo tempo, e em semanas de uso.
 
 ## Fontes
 - Metadados do Windows 26300 (`Windows.Graphics.Capture`) e `xamlOM.h` do SDK 10.0.26100: a API de exclusão e a porta do XAML.

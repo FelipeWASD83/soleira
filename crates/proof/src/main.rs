@@ -7,6 +7,7 @@ mod region;
 mod dock;
 mod parts;
 mod picture;
+mod selfie;
 mod shot;
 mod veil;
 mod watch;
@@ -20,6 +21,7 @@ fn main() {
         Some("bare") => bare::run(&args[1..]),
         Some("parts") => parts::run(),
         Some("undo") => region::watch(&args[1..]),
+        Some("selfie") => selfie::run(&args[1..]),
         Some("shot") => shot::run(&args[1..]),
         Some("picture") => picture::run(&args[1..]),
         _ => {

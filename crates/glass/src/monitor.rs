@@ -9,11 +9,20 @@ use windows::Win32::Graphics::Dxgi::Common::DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE
 use windows::Win32::Graphics::Dxgi::{IDXGIAdapter1, IDXGIOutput6};
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+use windows::Win32::UI::WindowsAndMessaging::MONITORINFOF_PRIMARY;
 
 #[derive(Clone)]
 pub struct Monitor {
     pub handle: HMONITOR,
+    /// the place it has now ("\\\\.\\DISPLAY1"), which changes when monitors come and go
     pub name: String,
+    /// who it is: the path of the device, the same after it is unplugged and plugged back in the same port
+    pub id: String,
+    /// maker and product, the same in any port; two equal monitors have the same
+    pub model: u32,
+    /// what people call it
+    pub label: String,
+    pub main: bool,
     pub rect: RECT,
     /// without the taskbar
     pub work: RECT,
@@ -40,8 +49,19 @@ impl std::fmt::Debug for Monitor {
     }
 }
 
-/// (refresh rate, white of the desktop in units of 80 nits) for each display name.
-fn rates() -> Vec<(String, f32, f32)> {
+/// What Windows knows about each display that is on.
+#[derive(Default, Clone)]
+struct Known {
+    name: String,
+    hertz: f32,
+    /// white of the desktop in units of 80 nits
+    white: f32,
+    id: String,
+    model: u32,
+    label: String,
+}
+
+fn known() -> Vec<Known> {
     let mut out = Vec::new();
     unsafe {
         let (mut np, mut nm) = (0u32, 0u32);
@@ -75,7 +95,24 @@ fn rates() -> Vec<(String, f32, f32)> {
             };
             let level = if DisplayConfigGetDeviceInfo(&mut white.header) == 0 { white.SDRWhiteLevel as f32 / 1000.0 } else { 1.0 };
             let r = p.targetInfo.refreshRate;
-            out.push((text16(&source.viewGdiDeviceName), r.Numerator as f32 / r.Denominator.max(1) as f32, level.clamp(0.5, 20.0)));
+            let mut who = DISPLAYCONFIG_TARGET_DEVICE_NAME {
+                header: DISPLAYCONFIG_DEVICE_INFO_HEADER {
+                    r#type: DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME,
+                    size: size_of::<DISPLAYCONFIG_TARGET_DEVICE_NAME>() as u32,
+                    adapterId: p.targetInfo.adapterId,
+                    id: p.targetInfo.id,
+                },
+                ..Default::default()
+            };
+            let told = DisplayConfigGetDeviceInfo(&mut who.header) == 0;
+            out.push(Known {
+                name: text16(&source.viewGdiDeviceName),
+                hertz: r.Numerator as f32 / r.Denominator.max(1) as f32,
+                white: level.clamp(0.5, 20.0),
+                id: if told { text16(&who.monitorDevicePath) } else { String::new() },
+                model: if told { (who.edidManufactureId as u32) << 16 | who.edidProductCodeId as u32 } else { 0 },
+                label: if told { text16(&who.monitorFriendlyDeviceName) } else { String::new() },
+            });
         }
     }
     out
@@ -84,7 +121,7 @@ fn rates() -> Vec<(String, f32, f32)> {
 pub fn all() -> Vec<Monitor> {
     let mut list = Vec::new();
     let Ok(f) = factory() else { return list };
-    let rates = rates();
+    let known = known();
     for i in 0.. {
         let Ok(adapter) = (unsafe { f.EnumAdapters1(i) }) else { break };
         let Ok(desc) = (unsafe { adapter.GetDesc1() }) else { continue };
@@ -103,19 +140,23 @@ pub fn all() -> Vec<Monitor> {
             let (mut dx, mut dy) = (96u32, 96u32);
             let _ = unsafe { GetDpiForMonitor(d.Monitor, MDT_EFFECTIVE_DPI, &mut dx, &mut dy) };
             let name = text16(&d.DeviceName);
-            let (hertz, white) = rates.iter().find(|r| r.0 == name).map_or((60.0, 1.0), |r| (r.1, r.2));
+            let who = known.iter().find(|k| k.name == name).cloned().unwrap_or(Known { hertz: 60.0, white: 1.0, ..Default::default() });
             let hdr = d.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
             list.push(Monitor {
                 handle: d.Monitor,
+                id: if who.id.is_empty() { name.clone() } else { who.id },
                 name,
+                model: who.model,
+                label: who.label,
+                main: info.dwFlags & MONITORINFOF_PRIMARY != 0,
                 rect: info.rcMonitor,
                 work: info.rcWork,
                 scale: dx as f32 / 96.0,
-                hertz,
+                hertz: who.hertz,
                 adapter: Some(adapter.clone()),
                 luid: desc.AdapterLuid,
                 hdr,
-                white: if hdr { white } else { 1.0 },
+                white: if hdr { who.white } else { 1.0 },
                 peak: d.MaxLuminance,
             });
         }

@@ -52,7 +52,7 @@ pub fn cut(tray: HWND) -> Result<Option<Vec<RECT>>> {
     if before.as_ref().is_some_and(|b| b[..] != [whole]) {
         return Err(fail("someone already cut the taskbar"));
     }
-    let t = crate::parts::tray(tray).ok_or_else(|| fail("no tray"))?;
+    let t = soleira_shell::parts::tray(tray).ok_or_else(|| fail("no tray"))?;
     let told = before.iter().flatten().map(|r| format!("{},{},{},{}", r.left, r.top, r.right, r.bottom)).collect::<Vec<_>>().join(";");
     std::process::Command::new(std::env::current_exe().unwrap()).args(["undo", &std::process::id().to_string(), &told]).spawn().map_err(|_| fail("no watcher"))?;
     std::thread::sleep(std::time::Duration::from_millis(150));

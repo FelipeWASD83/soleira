@@ -164,9 +164,10 @@ float3 dark_body(float3 k, float3 wide, float plain) {
     k *= pow(held / max(light, 1e-5), 1.0 / 2.2);
     return k + float3(0.017, 0.019, 0.023);
 }
-float3 pale_body(float3 k, float3 wide, float plain) {
+float3 pale_body(float3 k, float3 wide, float t) {
     float3 milk = lerp(0.985, wide / max(top(wide), 0.05), 0.10);
-    return lerp(grey(k, 1.35), milk, lerp(0.16, 0.62, plain) * (1.0 - 0.72 * a.w));
+    // the milk comes in right after the rim: the date is written close to it
+    return lerp(grey(k, 1.35), milk, lerp(0.26, 0.64, smoothstep(0.0, 0.42, t)) * (1.0 - 0.72 * a.w));
 }
 
 // The bar at p, without looking at its outline: the lens calls it too, for places that are bent.
@@ -199,7 +200,7 @@ float3 body(float2 p) {
     // colour from the surroundings spills onto the surface
     float3 around = back(p + n * 30.0 * px, 5.0);
     float3 dark = lerp(dark_body(k, wide.rgb, plain), k * 0.90 + 0.055, a.w) + max(around - lum(around), 0.0) * 0.14;
-    k = lerp(dark, pale_body(k, wide.rgb, plain), desk.w);
+    k = lerp(dark, pale_body(k, wide.rgb, t), desk.w);
     k = lerp(k, tint.rgb * (0.93 + 0.22 * l) + 0.04 * l, tint.a * lerp(0.82, 1.0, plain));
 
     // the lamp hangs to the left and above; what it loses at the top right comes back at the bottom

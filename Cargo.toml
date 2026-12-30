@@ -3,13 +3,17 @@ members = ["crates/*"]
 resolver = "3"
 
 [workspace.package]
-version = "0.2.1"
+version = "0.3.0"
 edition = "2024"
 license = "MIT"
 
 [workspace.dependencies]
 bytemuck = { version = "1", features = ["derive"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+soleira-glass = { path = "crates/glass" }
+soleira-shell = { path = "crates/shell" }
 windows-core = "0.101"
 windows = { version = "0.101", features = [
     "Foundation",
@@ -19,11 +23,14 @@ windows = { version = "0.101", features = [
     "Graphics_Capture",
     "Graphics_DirectX",
     "Graphics_DirectX_Direct3D11",
+    "Graphics_Display",
+    "Graphics_Effects",
     "Security_Authorization_AppCapabilityAccess",
     "System",
     "UI",
     "UI_Composition",
     "UI_Composition_Desktop",
+    "UI_ViewManagement",
     "Win32_Devices_Display",
     "Win32_Foundation",
     "Win32_Graphics_Direct3D",
@@ -38,16 +45,25 @@ windows = { version = "0.101", features = [
     "Win32_Graphics_Gdi",
     "Win32_Security",
     "Win32_System_Com",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_LibraryLoader",
+    "Win32_System_Power",
+    "Win32_System_Registry",
+    "Win32_System_RemoteDesktop",
     "Win32_System_Memory",
     "Win32_System_Performance",
     "Win32_System_ProcessStatus",
+    "Win32_Globalization",
     "Win32_System_SystemInformation",
+    "Win32_System_SystemServices",
     "Win32_System_Threading",
     "Win32_System_WinRT",
     "Win32_System_WinRT_Composition",
     "Win32_System_WinRT_Direct3D11",
+    "Win32_System_WinRT_Display",
     "Win32_System_WinRT_Graphics_Capture",
+    "Win32_System_WinRT_Graphics_Direct2D",
     "Win32_UI_Accessibility",
     "Win32_UI_Controls",
     "Win32_UI_HiDpi",

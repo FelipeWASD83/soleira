@@ -70,12 +70,12 @@ impl Echo {
         self.due = Some(now);
     }
     /// Of the parts that changed, whether any was not the glass itself.
-    fn real(&mut self, parts: &[RECT], own: &RECT, near: &RECT, now: Instant) -> bool {
+    fn real(&mut self, parts: &[RECT], own: &RECT, near: &[RECT], now: Instant) -> bool {
         let echo = parts.contains(own) && self.due.take().is_some_and(|d| now - d < Self::LATE);
         if echo && !self.trailing {
             self.doubt = Some(now);
         }
-        parts.iter().any(|r| !(echo && r == own) && overlap(r, near))
+        parts.iter().any(|r| !(echo && r == own) && near.iter().any(|n| overlap(r, n)))
     }
     fn pending(&self, now: Instant) -> bool {
         self.doubt.is_some_and(|d| now - d >= Self::QUIET)
@@ -165,14 +165,18 @@ impl Eye {
     pub fn drawn(&mut self) {
         self.echo.drawn(Instant::now());
     }
+    /// How long until [`Eye::in_doubt`] may be true, if ever: nobody has to ask before that.
+    pub fn doubt_in(&self) -> Option<Duration> {
+        self.echo.doubt.map(|d| Echo::QUIET.saturating_sub(d.elapsed()))
+    }
     /// One last look is owed, now that all is quiet.
     pub fn in_doubt(&self) -> bool {
         self.echo.pending(Instant::now())
     }
 
-    /// Takes what came. True when something changed inside `near`; `own` is the window of the glass. Both in pixels of
-    /// the desktop.
-    pub fn blink(&mut self, gpu: &Gpu, near: &RECT, own: &RECT) -> Result<bool> {
+    /// Takes what came. True when something changed inside one of `near`; `own` is the window of the glass. All in pixels
+    /// of the desktop.
+    pub fn blink(&mut self, gpu: &Gpu, near: &[RECT], own: &RECT) -> Result<bool> {
         let mut changed = false;
         let (x, y) = (self.monitor.rect.left, self.monitor.rect.top);
         while let Ok(f) = self.pool.TryGetNextFrame() {
@@ -185,8 +189,8 @@ impl Eye {
                 return Ok(true);
             }
             let list = f.DirtyRegions().ok().map(|l| l.into_iter().map(|r| RECT { left: x + r.X, top: y + r.Y, right: x + r.X + r.Width, bottom: y + r.Y + r.Height }).collect::<Vec<_>>());
-            // the picture is always kept when the strip was touched, echo or not: the last look needs it
-            let inside = first || list.as_ref().is_none_or(|l| l.iter().any(|r| overlap(r, near)));
+            // the picture is always kept when the strip was touched, near or not, echo or not: the next look needs it
+            let inside = first || list.as_ref().is_none_or(|l| l.iter().any(|r| overlap(r, &self.area)));
             // an older Windows does not say what changed
             let touched = first | list.is_none_or(|l| self.echo.real(&l, own, near, Instant::now()));
             if inside {
@@ -223,15 +227,15 @@ mod test {
         let t = Instant::now();
         let ms = Duration::from_millis;
         e.drawn(t);
-        assert!(!e.real(&[own], &own, &own, t + ms(5)));
+        assert!(!e.real(&[own], &own, &[own], t + ms(5)));
         // one last look, and it does not ask for another
         assert!(!e.pending(t + ms(30)) && e.pending(t + ms(80)));
         e.drawn(t + ms(80));
-        assert!(!e.real(&[own], &own, &own, t + ms(85)) && !e.pending(t + ms(500)));
+        assert!(!e.real(&[own], &own, &[own], t + ms(85)) && !e.pending(t + ms(500)));
         // real changes always pass, with the echo or alone
         e.drawn(t + ms(600));
-        assert!(e.real(&[own, other], &own, &own, t + ms(605)));
-        assert!(e.real(&[own], &own, &own, t + ms(700)));
-        assert!(!e.real(&[far], &own, &own, t + ms(705)));
+        assert!(e.real(&[own, other], &own, &[own], t + ms(605)));
+        assert!(e.real(&[own], &own, &[own], t + ms(700)));
+        assert!(!e.real(&[far], &own, &[own], t + ms(705)));
     }
 }

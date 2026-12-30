@@ -83,7 +83,7 @@ pub fn run(args: &[String]) -> Result<()> {
                 paint(&mut s, if n % 2 == 0 { 1.0 } else { 0.96 })?;
                 if when.contains('r') { let _ = eye.leave_out(&list); }
                 // everything counts here, the own drawing too
-                eye.blink(&gpu, &area, &RECT::default())?;
+                eye.blink(&gpu, &[area], &RECT::default())?;
                 last = seen(&gpu, &eye)?;
                 if n > 3 { worst = worst.max(last); }
             }

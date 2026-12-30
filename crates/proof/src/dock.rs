@@ -168,7 +168,7 @@ pub fn marks<'a>(dock: &Dock, icons: &'a [Icon], k: f32, bottom: f32, ink: [f32;
 
 /// The programs of a taskbar in its order, programs of the Store too. Which ones are open is made up: this is a drawing.
 pub fn on_the_bar(gpu: &Gpu, bar: windows::Win32::Foundation::HWND) -> Vec<Icon> {
-    let mut names = crate::parts::apps(bar).unwrap_or_default();
+    let mut names = soleira_shell::parts::apps(bar).unwrap_or_default();
     let mut seen = std::collections::HashSet::new();
     names.retain(|n| seen.insert(n.clone()));
     let list: Vec<_> = names.iter().filter_map(|n| icon_of(gpu, &format!(r"shell:AppsFolder\{n}")).or_else(|_| icon_of(gpu, n)).ok()).enumerate().map(|(i, (picture, color))| Icon { picture, color, open: i != 2 }).collect();

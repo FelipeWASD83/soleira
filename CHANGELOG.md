@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.3.0 (30/12/2026)
+
+Primeira versão que dá para usar: o programa `Soleira.exe`, ainda sem instalador e sem janela de ajustes.
+
+**Novo**
+- Sete estilos: Transparente, Fosco, Cor (lisa ou degradê), Flutuante e Ilhas, estes dois em vidro ou fosco.
+- Um estilo por monitor, lembrado mesmo que o cabo troque de lugar, ou o mesmo em todos.
+- Ícone perto do relógio, com menu para trocar estilo e cor, voltar ao padrão e devolver a barra do Windows.
+- A troca de estilo é uma transformação: as peças de vidro se esticam, se fundem e se soltam.
+- As ilhas acompanham os programas que abrem e fecham.
+- Freio de emergência: se o Explorer cair duas vezes em cinco minutos, a Soleira se desliga, devolve a barra e avisa. Num
+  Windows que ela ainda não conhece, uma queda já basta.
+- Volta garantida: Ctrl+Alt+Shift+B e o item "Devolver a barra do Windows" no Menu Iniciar funcionam mesmo com o programa
+  travado.
+- Atrás de um jogo em tela cheia o vidro dorme. Sem placa, ou com vídeo protegido por trás, entra o fosco no lugar.
+- Segue o tema claro ou escuro, a cor de destaque, o alto contraste e as opções de reduzir animação e transparência.
+- Percebe o TranslucentTB, avisa e deixa a escolha com a pessoa.
+- Em português e em inglês.
+
+**Mudou**
+- No tema claro, o vidro fica leitoso até perto da borda, e o relógio continua legível sobre fundo escuro.
+
 ## 0.2.1 (30/12/2026)
 
 **Corrigido**

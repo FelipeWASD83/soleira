@@ -29,23 +29,7 @@ pub fn has(args: &[String], name: &str) -> bool {
 }
 /// The taskbar of a monitor.
 pub fn bar_of(m: &monitor::Monitor) -> Option<HWND> {
-    use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromWindow};
-    unsafe {
-        let on = |h: HWND| MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) == m.handle;
-        if let Ok(h) = FindWindowW(w!("Shell_TrayWnd"), None)
-            && on(h)
-        {
-            return Some(h);
-        }
-        let mut last = None;
-        while let Ok(h) = FindWindowExW(None, last, w!("Shell_SecondaryTrayWnd"), None) {
-            if on(h) {
-                return Some(h);
-            }
-            last = Some(h);
-        }
-        None
-    }
+    soleira_shell::bars::all().into_iter().find(|b| b.monitor == m.handle).map(|b| b.hwnd)
 }
 
 /// What the drop takes from the icon on it.
@@ -87,7 +71,7 @@ pub fn run(args: &[String], docked: bool) -> Result<()> {
     let _cover = option::<String>(args, "cover").map(|c| cover::Cover::new(&c, RECT { top: area.top - 200, ..area }, has(args, "moving")));
     let before = has(args, "region").then(|| region::cut(tray)).transpose()?;
     let mut surface = Surface::new(&gpu, area, false)?;
-    let (w, h) = (surface.width as f32, surface.height as f32);
+    let (w, h) = (surface.chain.width as f32, surface.chain.height as f32);
 
     let mut eye = Eye::open(&gpu, &m, area, fps)?;
     // on the screen before anything else, still empty: only a window that shows can be left out of the capture
@@ -110,7 +94,7 @@ pub fn run(args: &[String], docked: bool) -> Result<()> {
     let tall = (bar.bottom - bar.top) as f32;
     let round = 19.0 * k;
     let mut look = Look::bar(if docked { dock::HEIGHT } else { tall / k - 6.0 });
-    let t = crate::parts::tray(tray).unwrap_or_default();
+    let t = soleira_shell::parts::tray(tray).unwrap_or_default();
     let corner = Piece::new([(t.left - area.left) as f32 - 9.0 * k, h - tall + 3.0 * k, w - gap, h - 3.0 * k], round);
     let mut lens = None;
     let mut marks = vec![];
@@ -122,7 +106,7 @@ pub fn run(args: &[String], docked: bool) -> Result<()> {
         if t.right > t.left { vec![d.panel, corner] } else { vec![d.panel] }
     } else if has(args, "islands") {
         // as wide as the programs, wherever they are
-        let r = crate::parts::programs(tray).unwrap_or(RECT { left: bar.left + 400, right: bar.right - 400, ..bar });
+        let r = soleira_shell::parts::programs(tray).unwrap_or(RECT { left: bar.left + 400, right: bar.right - 400, ..bar });
         vec![Piece::new([(r.left - area.left) as f32 - 9.0 * k, h - tall + 3.0 * k, (r.right - area.left) as f32 + 9.0 * k, h - 3.0 * k], round), corner]
     } else {
         vec![Piece::new([gap, h - tall + 3.0 * k, w - gap, h - 3.0 * k], round)]
@@ -157,7 +141,7 @@ pub fn run(args: &[String], docked: bool) -> Result<()> {
                 busy = false;
             }
         }
-        owed |= eye.blink(&gpu, &area, &area)? || eye.in_doubt();
+        owed |= eye.blink(&gpu, &[area], &area)? || eye.in_doubt();
         if shown && !has(args, "unseen") && MOVED.swap(0, Ordering::Relaxed) != 0 && !surface.is_behind(tray) {
             out_of_place += 1;
             let _ = surface.behind(tray);
@@ -170,7 +154,7 @@ pub fn run(args: &[String], docked: bool) -> Result<()> {
             let to = surface.target(&gpu)?;
             meter.begin(&gpu);
             let behind = Behind { strip: &eye.strip, from: [(area.left - eye.area.left) as f32, (area.top - eye.area.top) as f32], linear: m.hdr.then_some(m.white) };
-            material.draw(&gpu, &to, (surface.width, surface.height), k, &behind, &pieces, &look, lens.as_ref(), &marks, 1.0, true)?;
+            material.draw(&gpu, &to, (surface.chain.width, surface.chain.height), k, &behind, &pieces, &look, lens.as_ref(), &marks, 1.0, true)?;
             meter.end(&gpu);
             surface.present().ok()?;
             eye.drawn();

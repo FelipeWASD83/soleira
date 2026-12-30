@@ -1,6 +1,6 @@
 # Opens the Windows Sandbox with the proof inside, waits for its answer and shows it.
 # The real Explorer is not touched. Needs the Windows Sandbox feature, turned on by the owner of the computer.
-param([ValidateSet('inside', 'together')][string]$Battery = 'inside', [string]$Out = "$PSScriptRoot\..\build\sandbox\$Battery")
+param([ValidateSet('inside', 'together', 'open')][string]$Battery = 'inside', [string]$Out = "$PSScriptRoot\..\build\sandbox\$Battery")
 $ErrorActionPreference = 'Stop'
 if (-not (Test-Path "$env:SystemRoot\System32\WindowsSandbox.exe")) { throw 'the Windows Sandbox is not turned on' }
 $root = (Resolve-Path "$PSScriptRoot\..").Path
@@ -8,7 +8,7 @@ $in = "$root\build\sandbox-in"
 Remove-Item $in -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $in, $Out | Out-Null
 $Out = (Resolve-Path $Out).Path
-Copy-Item "$root\build\soleira-proof.exe", "$root\build\tap\soleira_tap.dll", "$PSScriptRoot\sandbox\*.ps1" $in
+Copy-Item "$root\build\Soleira.exe", "$root\build\soleira-proof.exe", "$root\build\tap\soleira_tap.dll", "$PSScriptRoot\sandbox\*.ps1" $in
 @"
 <Configuration>
   <Networking>Disable</Networking>

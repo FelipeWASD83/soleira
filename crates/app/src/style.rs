@@ -1,0 +1,380 @@
+//! The styles: what each one looks like and where its pieces go. Only numbers here, nothing of Windows.
+//! Lengths are in units (1 at 100% scale); places are inside the drawing of one bar.
+use serde::{Deserialize, Serialize};
+use soleira_shell::bars::Side;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum Style {
+    Transparent,
+    #[default]
+    Frosted,
+    Color,
+    FloatingGlass,
+    FloatingFrosted,
+    IslandsGlass,
+    IslandsFrosted,
+}
+impl Style {
+    pub const ALL: [Style; 7] = [Style::Transparent, Style::Frosted, Style::Color, Style::FloatingGlass, Style::FloatingFrosted, Style::IslandsGlass, Style::IslandsFrosted];
+    pub fn glass(self) -> bool {
+        matches!(self, Style::FloatingGlass | Style::IslandsGlass)
+    }
+    pub fn islands(self) -> bool {
+        matches!(self, Style::IslandsGlass | Style::IslandsFrosted)
+    }
+    pub fn loose(self) -> bool {
+        self.islands() || matches!(self, Style::FloatingGlass | Style::FloatingFrosted)
+    }
+}
+
+/// What a person changed in a style. Nothing here means the style as it was made.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Adjust {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<Color>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub opacity: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blur: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub refraction: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub corners: Option<f32>,
+    /// how much of the bar the pieces take, across it
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub height: Option<f32>,
+    /// distance from the ends of the monitor
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gap: Option<f32>,
+}
+impl Adjust {
+    /// A file is only data: whatever is out of the limits, or is not a number, becomes something that works.
+    pub fn sane(self) -> Adjust {
+        let fit = |v: Option<f32>, lo: f32, hi: f32| v.filter(|x| x.is_finite()).map(|x| x.clamp(lo, hi));
+        Adjust {
+            color: self.color,
+            opacity: fit(self.opacity, 0.1, 1.0),
+            blur: fit(self.blur, 0.0, 30.0),
+            refraction: fit(self.refraction, 0.0, 2.0),
+            corners: fit(self.corners, 0.0, 40.0),
+            height: fit(self.height, 34.0, 60.0),
+            gap: fit(self.gap, 0.0, 200.0),
+        }
+    }
+    pub fn untouched(&self) -> bool {
+        *self == Adjust::default()
+    }
+}
+
+/// `windows` follows the accent color of Windows; the others are written as #rrggbb, one or two of them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Color {
+    Windows,
+    Plain([f32; 3]),
+    Blend([f32; 3], [f32; 3]),
+}
+pub fn hex(s: &str) -> Option<[f32; 3]> {
+    let s = s.trim().strip_prefix('#')?;
+    if s.len() != 6 || !s.is_ascii() {
+        return None;
+    }
+    let one = |i: usize| u8::from_str_radix(&s[i..i + 2], 16).ok().map(|v| v as f32 / 255.0);
+    Some([one(0)?, one(2)?, one(4)?])
+}
+impl std::str::FromStr for Color {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Color, String> {
+        let bad = || format!("not a color: {s}");
+        if s == "windows" {
+            return Ok(Color::Windows);
+        }
+        // the > has a meaning of its own on a command line, so a dash is as good
+        match s.split_once(['>', '-']) {
+            Some((a, b)) => Ok(Color::Blend(hex(a).ok_or_else(bad)?, hex(b).ok_or_else(bad)?)),
+            None => Ok(Color::Plain(hex(s).ok_or_else(bad)?)),
+        }
+    }
+}
+impl std::fmt::Display for Color {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let h = |c: &[f32; 3]| c.map(|v| format!("{:02x}", (v.clamp(0.0, 1.0) * 255.0).round() as u8)).concat();
+        match self {
+            Color::Windows => f.write_str("windows"),
+            Color::Plain(a) => write!(f, "#{}", h(a)),
+            Color::Blend(a, b) => write!(f, "#{}>#{}", h(a), h(b)),
+        }
+    }
+}
+impl Serialize for Color {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_str(self)
+    }
+}
+impl<'de> Deserialize<'de> for Color {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Color, D::Error> {
+        // a color that cannot be read is the one of Windows, not a file that does not open
+        Ok(String::deserialize(d)?.parse().unwrap_or(Color::Windows))
+    }
+}
+
+/// How Windows looks now.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Around {
+    /// the bar has dark text
+    pub light: bool,
+    pub accent: [f32; 3],
+    /// the person turned the transparency of Windows off
+    pub solid: bool,
+}
+
+fn light_of(c: [f32; 3]) -> f32 {
+    let l = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+    0.2126 * l(c[0]) + 0.7152 * l(c[1]) + 0.0722 * l(c[2])
+}
+pub fn contrast(a: [f32; 3], b: [f32; 3]) -> f32 {
+    let (a, b) = (light_of(a), light_of(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+/// The same color, as dark (or as light) as it must be for the text that Windows puts on it.
+pub fn readable(c: [f32; 3], light: bool) -> [f32; 3] {
+    let (text, to) = if light { ([0.1; 3], 1.0) } else { ([1.0; 3], 0.0) };
+    let mut k = 0.0;
+    while k < 1.0 {
+        let now = c.map(|v| v + (to - v) * k);
+        if contrast(now, text) >= 5.0 {
+            return now;
+        }
+        k += 0.02;
+    }
+    [to; 3]
+}
+
+pub const MOST: usize = 4;
+/// Slots: what each piece is. A piece keeps its slot when the style changes, so the movement tells what became what.
+pub const PROGRAMS: usize = 0;
+pub const TRAY: usize = 1;
+
+/// Where things are inside the drawing of one bar.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Room {
+    pub bar: [f32; 4],
+    pub side: Side,
+    pub programs: Vec<[f32; 4]>,
+    pub tray: Option<[f32; 4]>,
+}
+
+/// Where a bar should be going.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Plan {
+    pub pieces: [Option<[f32; 4]>; MOST],
+    pub radius: f32,
+    pub levels: Levels,
+    pub glass: Option<Glass>,
+}
+/// How much there is of each layer, 0 to 1.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Levels {
+    /// what is behind, blurred by Windows
+    pub frost: f32,
+    /// the support that only shows where the background would hide the text
+    pub veil: f32,
+    pub tint: f32,
+    pub line: f32,
+    pub shadow: f32,
+    pub from: [f32; 3],
+    pub to: [f32; 3],
+    /// the support of the transparent style, that has no edge
+    pub soft: f32,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Glass {
+    pub frost: f32,
+    /// 1 is the glass as it was made
+    pub refraction: f32,
+    pub tint: [f32; 4],
+}
+
+/// pieces closer than this are one
+const TOUCH: f32 = 14.0;
+/// glass and frost around the buttons
+const PAD: f32 = 9.0;
+
+/// Along the bar and across it, whatever side it is on.
+fn split(r: [f32; 4], upright: bool) -> ([f32; 2], [f32; 2]) {
+    if upright { ([r[1], r[3]], [r[0], r[2]]) } else { ([r[0], r[2]], [r[1], r[3]]) }
+}
+fn whole(along: [f32; 2], across: [f32; 2], upright: bool) -> [f32; 4] {
+    if upright { [across[0], along[0], across[1], along[1]] } else { [along[0], across[0], along[1], across[1]] }
+}
+
+fn islands(room: &Room, along: [f32; 2], across: [f32; 2], gap: f32) -> [Option<[f32; 4]>; MOST] {
+    let up = room.side.upright();
+    let (first, last) = (along[0] + gap, along[1] - gap);
+    let mut out = [None; MOST];
+    let span = |r: &[f32; 4]| {
+        let a = split(*r, up).0;
+        [(a[0] - PAD).max(first), (a[1] + PAD).min(last)]
+    };
+    let mut blocks: Vec<(usize, [f32; 2])> = room.programs.iter().take(MOST - 1).enumerate().map(|(i, r)| (if i == 0 { PROGRAMS } else { i + 1 }, span(r))).collect();
+    if let Some(t) = &room.tray {
+        // the clock lives at the end of the bar, and its island goes until there
+        blocks.push((TRAY, [span(t)[0], last]));
+    }
+    blocks.retain(|b| b.1[1] - b.1[0] > 1.0);
+    blocks.sort_by(|a, b| a.1[0].total_cmp(&b.1[0]));
+    let mut i = 1;
+    while i < blocks.len() {
+        if blocks[i].1[0] - blocks[i - 1].1[1] < TOUCH {
+            let gone = blocks.remove(i);
+            blocks[i - 1].0 = blocks[i - 1].0.min(gone.0);
+            blocks[i - 1].1[1] = blocks[i - 1].1[1].max(gone.1[1]);
+        } else {
+            i += 1;
+        }
+    }
+    for (slot, a) in blocks {
+        out[slot] = Some(whole(a, across, up));
+    }
+    out
+}
+
+pub fn plan(style: Style, adjust: &Adjust, around: &Around, room: &Room) -> Plan {
+    let up = room.side.upright();
+    let (along, across) = split(room.bar, up);
+    let thick = across[1] - across[0];
+    let mut pieces = [None; MOST];
+    let mut radius = 0.0;
+    // the transparent style has pieces too: nobody sees them, and what holds the text up is around them
+    let bare = style == Style::Transparent && adjust.color.is_none();
+    if style.loose() || bare {
+        let inset = ((thick - adjust.height.unwrap_or(thick - 6.0)) / 2.0).clamp(1.0, thick * 0.2);
+        let across = [across[0] + inset, across[1] - inset];
+        let gap = adjust.gap.unwrap_or(5.0).min((along[1] - along[0]) * 0.2);
+        // until the parts of the bar are known, islands are one block
+        if style.islands() || bare {
+            pieces = islands(room, along, across, gap);
+        }
+        if pieces.iter().all(Option::is_none) {
+            pieces[PROGRAMS] = Some(whole([along[0] + gap, along[1] - gap], across, up));
+        }
+        radius = adjust.corners.unwrap_or(19.0).min((across[1] - across[0]) / 2.0);
+    } else {
+        // past the ends of the monitor, so that only the edge that faces the desktop shows a line
+        let far = 3.0;
+        let mut r = whole([along[0] - far, along[1] + far], [across[0] - far, across[1] + far], up);
+        match room.side {
+            Side::Bottom => r[1] = across[0],
+            Side::Top => r[3] = across[1],
+            Side::Left => r[2] = across[1],
+            Side::Right => r[0] = across[0],
+        }
+        pieces[PROGRAMS] = Some(r);
+    }
+
+    let base = if around.light { [0.95, 0.955, 0.965] } else { [0.105, 0.11, 0.125] };
+    let chosen = |c: Option<Color>| {
+        let (a, b) = match c {
+            None => return None,
+            Some(Color::Windows) => (around.accent, around.accent),
+            Some(Color::Plain(a)) => (a, a),
+            Some(Color::Blend(a, b)) => (a, b),
+        };
+        Some((readable(a, around.light), readable(b, around.light)))
+    };
+    let mut levels = Levels { from: base, to: base, ..Default::default() };
+    match style {
+        Style::Transparent => {
+            levels.soft = 1.0;
+            if let Some((a, b)) = chosen(adjust.color) {
+                levels = Levels { from: a, to: b, tint: adjust.opacity.unwrap_or(0.2), ..levels };
+            }
+        }
+        Style::Color => {
+            let (a, b) = chosen(Some(adjust.color.unwrap_or(Color::Windows))).unwrap();
+            levels = Levels { from: a, to: b, tint: adjust.opacity.unwrap_or(0.9), veil: 1.0, line: 0.6, ..levels };
+        }
+        _ => {
+            levels = Levels { frost: 1.0, veil: 1.0, line: 1.0, shadow: style.loose() as u8 as f32, ..levels };
+            if let Some((a, b)) = chosen(adjust.color) {
+                levels = Levels { from: a, to: b, tint: adjust.opacity.unwrap_or(0.45), ..levels };
+            }
+        }
+    }
+    // no transparency: every style keeps its shape and its color, and nothing is seen through it
+    if around.solid && style != Style::Transparent {
+        levels.frost = 0.0;
+        levels.veil = 0.0;
+        levels.tint = 1.0;
+    }
+    let glass = (style.glass() && !around.solid).then(|| Glass {
+        frost: adjust.blur.unwrap_or(9.0),
+        refraction: adjust.refraction.unwrap_or(1.0),
+        tint: chosen(adjust.color).map_or([0.0; 4], |(a, _)| [a[0], a[1], a[2], adjust.opacity.unwrap_or(0.35)]),
+    });
+    Plan { pieces, radius, levels, glass }
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    const DARK: Around = Around { light: false, accent: [0.0, 0.47, 0.83], solid: false };
+    fn room() -> Room {
+        Room { bar: [0.0, 40.0, 2752.0, 88.0], side: Side::Bottom, programs: vec![[1221.0, 40.0, 1530.0, 88.0]], tray: Some([2498.0, 40.0, 2752.0, 88.0]) }
+    }
+
+    #[test]
+    fn islands_follow_the_buttons_and_become_one_when_they_meet() {
+        let p = plan(Style::IslandsGlass, &Adjust::default(), &DARK, &room());
+        assert_eq!(p.pieces[PROGRAMS], Some([1212.0, 43.0, 1539.0, 85.0]));
+        assert_eq!(p.pieces[TRAY], Some([2489.0, 43.0, 2747.0, 85.0]));
+        assert!(p.glass.is_some() && p.radius == 19.0);
+        let mut r = room();
+        r.programs[0][2] = 2480.0;
+        let p = plan(Style::IslandsGlass, &Adjust::default(), &DARK, &r);
+        assert_eq!(p.pieces, [Some([1212.0, 43.0, 2747.0, 85.0]), None, None, None]);
+        // the weather in the corner is a block of its own, and never takes the place of the programs
+        let mut r = room();
+        r.programs.push([4.0, 40.0, 160.0, 88.0]);
+        let p = plan(Style::IslandsFrosted, &Adjust::default(), &DARK, &r);
+        assert_eq!(p.pieces[2], Some([5.0, 43.0, 169.0, 85.0]));
+        assert_eq!(p.pieces[PROGRAMS], Some([1212.0, 43.0, 1539.0, 85.0]));
+    }
+
+    #[test]
+    fn without_the_parts_islands_are_one_block() {
+        let r = Room { programs: vec![], tray: None, ..room() };
+        assert_eq!(plan(Style::IslandsGlass, &Adjust::default(), &DARK, &r).pieces, plan(Style::FloatingGlass, &Adjust::default(), &DARK, &r).pieces);
+    }
+
+    #[test]
+    fn an_upright_bar_works_the_same() {
+        let r = Room { bar: [40.0, 0.0, 120.0, 1920.0], side: Side::Right, programs: vec![[40.0, 700.0, 120.0, 1100.0]], tray: Some([40.0, 1800.0, 120.0, 1920.0]) };
+        let p = plan(Style::IslandsGlass, &Adjust::default(), &DARK, &r);
+        assert_eq!(p.pieces[PROGRAMS], Some([43.0, 691.0, 117.0, 1109.0]));
+        assert_eq!(p.pieces[TRAY], Some([43.0, 1791.0, 117.0, 1915.0]));
+        let p = plan(Style::Frosted, &Adjust::default(), &DARK, &r);
+        assert_eq!(p.pieces[PROGRAMS], Some([40.0, -3.0, 123.0, 1923.0]));
+    }
+
+    #[test]
+    fn text_is_readable_on_any_color() {
+        for i in 0..512u32 {
+            let c = [i & 7, i >> 3 & 7, i >> 6].map(|v| v as f32 / 7.0);
+            assert!(contrast(readable(c, false), [1.0; 3]) >= 4.9, "{c:?}");
+            assert!(contrast(readable(c, true), [0.1; 3]) >= 4.9, "{c:?}");
+        }
+    }
+
+    #[test]
+    fn absurd_numbers_become_something_that_works() {
+        let a = Adjust { opacity: Some(f32::NAN), blur: Some(1e9), corners: Some(-4.0), height: Some(1.0), gap: Some(f32::INFINITY), ..Default::default() }.sane();
+        assert_eq!((a.opacity, a.blur, a.corners, a.height, a.gap), (None, Some(30.0), Some(0.0), Some(34.0), None));
+        for s in Style::ALL {
+            let p = plan(s, &a, &DARK, &room());
+            assert!(p.pieces.iter().flatten().all(|r| r[2] > r[0] && r[3] > r[1]));
+        }
+    }
+}

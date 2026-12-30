@@ -65,6 +65,28 @@ mesma revisão 10251). Baterias em `tools/sandbox/`.
 | Fundo colorido e texto rolando | 160 quadros em 5 s e o vidro fiel ao que está atrás. |
 | Quedas do Explorer registradas | Nenhuma. |
 
+### A etapa b no Windows Sandbox (30/12/2026, build 26100)
+Baterias em `tools/sandbox/`. "Volta idêntica" é 0 ponto diferente da barra original, sem contar o relógio.
+
+| Prova | Resultado |
+|---|---|
+| Sair, morto à força, travado com o atalho, travado com `--restore`, travado com o item do Menu Iniciar | volta idêntica nas cinco |
+| Explorer congelado e lento | nenhuma queda |
+| Explorer cai uma vez, duas vezes, e uma vez num Windows não conferido | veste de novo; desliga e avisa; desliga e avisa |
+| Tela cheia por cima | o vidro dorme e acorda igual |
+| Janela protegida contra captura atrás da barra | fosco no lugar, sem preto |
+| Placa perdida (simulada: o programa recebe o mesmo erro) | fosco no mesmo quadro, vidro de volta em segundos |
+| Resolução trocada duas vezes, barra que se esconde, tema ao vivo, sem transparência | certas nas fotos |
+| Cinquenta janelas abertas de uma vez | 0,11 s de processador |
+| Contraste do texto, sete estilos, dois temas, quatro fundos | 4,5 ou mais, menos nos dois casos abaixo |
+| Memória | 6 MB privados no fosco, 43 MB no vidro |
+
+Abaixo de 4,5: Transparente no tema claro com texto preto por trás (nada separa preto de preto sem embaçar, e aí não é
+transparente); Cor no mesmo caso, com a cor de destaque do Windows: 4,2.
+
+Não deu para provar ali: mais de um monitor, HDR, barra em outro lado, suspensão, troca de escala (o Sandbox recusa) e reinício de
+verdade do driver.
+
 ### Na tela real, com o vidro corrigido (30/12/2026)
 No PC de verdade (RTX 5070, 3440 × 1440 a 125%, 250 Hz, HDR ligado), tema escuro, sem ninguém tocando. O TranslucentTB estava
 fechado: a transparência veio da DLL da Soleira, na primeira vez dela no Explorer do PC.
@@ -146,7 +168,7 @@ parada, porque o papel de parede dali é animado; horas seguidas de uso.
   mudar ou tirar. O programa precisa conferir a cada início e cair no plano B.
 - As peças do fundo são achadas por nome e classe (`BackgroundFill`, `BackgroundStroke`, dentro de
   `Taskbar.TaskbarBackground`). Se mudarem, a DLL não acha nada e a barra fica original.
-- Qualquer DLL no Explorer pode ser o gatilho de um defeito do próprio Windows. Daí o freio de emergência da etapa b.
+- Qualquer DLL no Explorer pode ser o gatilho de um defeito do próprio Windows. Daí o freio de emergência.
 - Custo de sair: baixo. Fechar a Soleira devolve tudo; nada é gravado no Windows.
 
 ## Confirmado / inferência / incerto

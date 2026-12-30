@@ -9,10 +9,11 @@ inglês; tela em português e inglês; documentação e commits em português.
 
 ## Onde está
 
-Etapa a (provas). A DLL da transparência, o vidro atrás da barra e a doca com a bandeja nativa passaram no Windows Sandbox, juntos
-e com quedas, e na tela real, com a DLL no Explorer do PC (30/12/2026). Falta refazer o custo com `tools/cost.py`, com a placa
-livre: o de 29/12 é de um vidro com defeito. O material foi refeito na 0.2.0 e conferido na tela real. Nada das etapas b a f existe. Resultados e números em
-`docs/pesquisa-barra-de-tarefas.md`: ler antes de mudar qualquer decisão daqui.
+Etapas a (provas) e b (os sete estilos da barra, um por monitor, com freio e volta) prontas na 0.3.0. A b passou em todas as
+baterias do Windows Sandbox e ainda não rodou na tela real (`tools/tour.py`). Faltam: c (doca), d (situações e cor que acompanha), e (janela, meus estilos,
+atalhos, instalador), f (Desktop Glow). **Cada etapa só começa com o aval dele.** Falta também refazer o custo com
+`tools/cost.py`, com a placa livre. Resultados e números em `docs/pesquisa-barra-de-tarefas.md`: ler antes de mudar qualquer
+decisão daqui.
 
 ## Regras que não se quebram
 
@@ -20,7 +21,7 @@ livre: o de 29/12 é de um vidro com defeito. O material foi refeito na 0.2.0 e 
 - `tap/` só muda opacidade, guarda o valor de antes e devolve. **Nunca `Visibility`**: já causou laço de quedas nesta build.
 - Teste que pode derrubar o Explorer roda só no Sandbox (`tools/sandbox.ps1`). A DLL só entra no Explorer do PC na versão que
   passou lá, e nunca com o TranslucentTB ligado.
-- Na tela real, só pelo `tools/prove.py`: ele espera 5 minutos sem ninguém e para no primeiro toque (com a pessoa
+- Na tela real, só pelo `tools/tour.py` (os estilos) e `tools/prove.py` (as provas): eles esperam 5 minutos sem ninguém e param no primeiro toque (com a pessoa
   avisada e liberando, `--idle 10`).
 - Nunca fechar o TranslucentTB nem outro programa da pessoa.
 - Não copiar código do TranslucentTB nem do Windhawk (GPL-3.0). Estudar pode.
@@ -31,11 +32,17 @@ livre: o de 29/12 é de um vidro com defeito. O material foi refeito na 0.2.0 e 
 - `crates/glass`: o motor em Direct3D 11. `glass.hlsl` é a óptica (veio do liquid-glass-rust), `material.rs` desenha, `eye.rs`
   captura o monitor sem a barra e sem o vidro, `surface.rs` é a janela, `monitor.rs`, `gpu.rs` e `spring.rs` vieram da Orla e
   do liquid-glass-rust. Os shaders são compilados no `build.rs`.
+- `crates/shell`: a barra vista de fora. `bars.rs` acha as barras e o que as cobre, `parts.rs` lê os botões pela acessibilidade,
+  `tap.rs` conversa com a DLL.
+- `crates/app`: o programa, `Soleira.exe`. `app.rs` é o laço, `ears.rs` ouve o Windows, `dress.rs` é uma barra vestida (molas,
+  peças, vidro), `pane.rs` as camadas do compositor (o fosco não usa placa nossa), `style.rs` os estilos em números, `guard.rs` o
+  vigia, o freio e o atalho, `start_menu.rs` a volta pelo Menu Iniciar, `config.rs` o `~/.soleira/config.json`.
 - `crates/proof`: as provas. `veil.rs` é o vidro na tela real, `dock.rs` o desenho da doca, `region.rs` corta a barra e devolve,
-  `bare.rs` conversa com a DLL, `parts.rs` acha as peças pela acessibilidade, `shot.rs` tira foto como outro programa.
-- `tap/`: a DLL. `order.h` é a conversa (repetida em `bare.rs`); `test/host.cpp` é o Explorer de mentira.
+  `shot.rs` tira foto e filma como outro programa, `wall` põe um fundo conhecido atrás da barra e `same` compara fotos.
+- `tap/`: a DLL. `order.h` é a conversa (repetida em `crates/shell/src/tap.rs`); `test/host.cpp` é o Explorer de mentira.
 - `tools/`: `cargo-idle.ps1` (compila sem pesar), `build-tap.cmd [test]`, `test-tap.sh`, `prove.py`, `cost.py`,
-  `sandbox.ps1 -Battery inside|together` (quedas; tudo junto) e `in-sandbox.sh` (um comando no Sandbox já aberto).
+  `sandbox.ps1 -Battery inside|together|open` e `in-sandbox.sh` (um comando no Sandbox já aberto), `tour.py` (os estilos na tela
+  real), `contrast.py` (texto contra fundo; meta 4,5), `sheet.py` e `films.py` (folhas para olhar), `make-icon.py`.
 
 ## Como rodar
 
@@ -43,7 +50,11 @@ livre: o de 29/12 é de um vidro com defeito. O material foi refeito na 0.2.0 e 
 - Fotos em memória, sem abrir nada: `target\release\soleira-proof picture build\photos [fundo.png]`. As `smoke-*` são o tema
   escuro sobre fundo claro.
 - DLL: `tools\build-tap.cmd test`, depois `sh tools/test-tap.sh target/release/soleira-proof.exe`.
-- `prove.py` e `cost.py` usam a cópia `build\soleira-proof.exe`: copiar depois de compilar.
+- Baterias do programa: `tools\sandbox.ps1 -Battery open` e depois, uma por vez, `OUT=open sh tools/in-sandbox.sh
+  @tools/sandbox/X.ps1` com `falls`, `slow`, `brake`, `life`, `hide`, `card`, `screen` (com `resize-sandbox.ps1` do lado de fora) e
+  `look`/`swap` para fotos. **Mexeu no programa? Todas de novo antes da tela real.**
+- `SOLEIRA_LOG=arquivo` escreve um diário; `SOLEIRA_HOME=pasta` usa outra configuração.
+- `prove.py`, `tour.py` e `cost.py` usam as cópias em `build\`: copiar depois de compilar.
 
 ## Armadilhas
 
@@ -59,3 +70,8 @@ livre: o de 29/12 é de um vidro com defeito. O material foi refeito na 0.2.0 e 
 - XAML descarta o rosto de um elemento que ninguém segura: a DLL segura o retângulo enquanto ele está escondido.
 - `SetWindowExclusionList` não está no SDK nem em documentação que eu tenha achado. Se falhar, plano B.
 - `GetLastInputInfo` não conta controle de videogame: por isso `prove.py` também olha tela cheia.
+- `HostBackdropBrush` aceita matriz de cor e máscara (`CompositionMaskBrush`), e é assim que o halo do Transparente não tem borda.
+- Enquanto os botões da barra deslizam, a acessibilidade diz uma ponta certa e a outra errada: `Parts::settled` completa pela
+  simetria. Com a barra escondida ela diz bobagem: `Parts::read` devolve nada.
+- O Sandbox vem com as animações do Windows desligadas, e aí o programa salta em vez de animar, como deve.
+- A DLL vale para todas as barras de uma vez: não existe "original do Windows" só num monitor.

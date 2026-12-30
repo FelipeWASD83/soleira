@@ -1,0 +1,154 @@
+//! Soleira dresses the taskbar of Windows 11.
+//!
+//! With no order it opens, or says where it is when it was already open. Orders:
+//! `--startup` (with Windows), `--resting` (open, with the taskbar of Windows as it is), `--quit`, `--restore` (gives the
+//! taskbar back now, even if the program is stuck) and
+//! `--style <name> [--monitor <number>|all] [--set color=#102030-#304050,opacity=0.8]`.
+#![windows_subsystem = "windows"]
+
+#[allow(non_snake_case)]
+mod app;
+mod around;
+mod config;
+mod dress;
+mod ears;
+mod effect;
+mod guard;
+mod pane;
+mod start_menu;
+mod style;
+mod tray;
+mod words;
+
+use config::{Config, style_named};
+use std::io::Write;
+use std::sync::OnceLock;
+use words::Lang;
+use windows::Win32::Foundation::*;
+use windows::Win32::System::Threading::*;
+use windows::Win32::UI::Controls::*;
+use windows::Win32::UI::HiDpi::*;
+use windows::Win32::UI::WindowsAndMessaging::{IDCANCEL, IDOK};
+use windows::core::*;
+
+/// A diary for the batteries, only when SOLEIRA_LOG says where.
+static DIARY: OnceLock<Option<std::path::PathBuf>> = OnceLock::new();
+pub fn noisy() -> bool {
+    DIARY.get_or_init(|| std::env::var_os("SOLEIRA_LOG").map(Into::into)).is_some()
+}
+pub fn log(what: &str) {
+    if noisy()
+        && let Some(Some(file)) = DIARY.get()
+        && let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(file)
+    {
+        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() % 86_400_000;
+        let _ = writeln!(f, "{:>5}.{:03} {what}", t / 1000, t % 1000);
+    }
+}
+
+/// Another program dresses the same bar. True when the person closed it and wants this one.
+pub fn ask_about_the_other(lang: Lang) -> bool {
+    let (title, text, again, leave) = (HSTRING::from(lang.other_title()), HSTRING::from(lang.other_text()), HSTRING::from(lang.other_again()), HSTRING::from(lang.other_leave()));
+    let buttons = [TASKDIALOG_BUTTON { nButtonID: IDOK.0, pszButtonText: PCWSTR(again.as_ptr()) }, TASKDIALOG_BUTTON { nButtonID: IDCANCEL.0, pszButtonText: PCWSTR(leave.as_ptr()) }];
+    let c = TASKDIALOGCONFIG {
+        cbSize: size_of::<TASKDIALOGCONFIG>() as u32,
+        dwFlags: TDF_USE_COMMAND_LINKS | TDF_ALLOW_DIALOG_CANCELLATION,
+        pszWindowTitle: w!("Soleira"),
+        pszMainInstruction: PCWSTR(title.as_ptr()),
+        pszContent: PCWSTR(text.as_ptr()),
+        cButtons: 2,
+        pButtons: buttons.as_ptr(),
+        ..Default::default()
+    };
+    let mut picked = 0;
+    unsafe { TaskDialogIndirect(&c, Some(&mut picked), None, None) }.is_ok() && picked == IDOK.0
+}
+
+fn signal(name: PCWSTR) -> bool {
+    unsafe { OpenEventW(EVENT_MODIFY_STATE, false, name).is_ok_and(|e| SetEvent(e).is_ok()) }
+}
+
+fn quit() {
+    if !signal(app::QUIT) {
+        return;
+    }
+    let me = std::process::id();
+    let others = || guard::processes("Soleira.exe").into_iter().any(|p| p != me);
+    for _ in 0..50 {
+        if !others() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    // stuck: ending it is as good, because the piece gives the taskbar back by itself
+    let _ = std::process::Command::new("taskkill").args(["/f", "/im", "Soleira.exe"]).spawn();
+}
+
+/// `--style ...`: writes the choice and tells the program that is open.
+fn dress(args: &[String]) {
+    let of = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
+    let mut c = Config::load();
+    let here = soleira_glass::monitor::all();
+    here.iter().for_each(|m| {
+        c.look_of(m, &here);
+    });
+    let which = of("--monitor").unwrap_or("all".into());
+    for m in here.iter().enumerate().filter(|(i, _)| which == "all" || which == i.to_string()).map(|x| x.1) {
+        let Some(l) = c.monitors.get_mut(&m.id) else { continue };
+        if let Some(s) = of("--style").and_then(|s| style_named(&s)) {
+            l.style = s;
+        }
+        for (k, v) in of("--set").iter().flat_map(|s| s.split(',')).filter_map(|x| x.split_once('=')) {
+            let n = v.parse::<f32>().ok();
+            l.change(|a| match k {
+                "color" => a.color = v.parse().ok(),
+                "opacity" => a.opacity = n,
+                "blur" => a.blur = n,
+                "refraction" => a.refraction = n,
+                "corners" => a.corners = n,
+                "height" => a.height = n,
+                "gap" => a.gap = n,
+                "default" => *a = Default::default(),
+                _ => {}
+            });
+        }
+    }
+    c.save();
+    signal(app::RELOAD);
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let has = |n: &str| args.iter().any(|a| a == n);
+    let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+    match args.first().map(String::as_str) {
+        Some("--guard") => return guard::run(args.get(1).and_then(|a| a.parse().ok()).unwrap_or(0), args.get(2).is_some_and(|a| a == "1")),
+        Some("--restore") => return guard::restore(),
+        Some("--quit" | "--sair") => return quit(),
+        Some("--style" | "--monitor" | "--set") => return dress(&args),
+        _ => {}
+    }
+    // one at a time; the second says hello to the first
+    let _one = unsafe { CreateMutexW(None, true, w!("Local\\Soleira")) };
+    if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
+        if !has("--startup") && !has("--resting") {
+            signal(app::SHOW);
+        }
+        return;
+    }
+    log(&format!("open {args:?} on Windows {}", around::build()));
+    let c = Config::load();
+    // opened by hand it dresses, unless it stopped itself for a reason that the person has to read first
+    let chosen = !has("--startup") && !has("--resting") && c.brake.is_none();
+    let lang = Lang::of(&c.lang);
+    match app::App::new(c) {
+        Ok(mut a) => {
+            start_menu::way_back(lang);
+            a.start(chosen);
+            a.run();
+            a.finish();
+            log("closed");
+        }
+        Err(e) => log(&format!("could not open: {e}")),
+    }
+}

@@ -3,8 +3,23 @@
 Estilos prontos para a barra de tarefas do Windows 11: da transparente a uma doca flutuante de vidro líquido, com a bandeja, o
 relógio e os ícones do próprio Windows.
 
-**Em construção.** Por enquanto só existem as provas das partes difíceis; ainda não há programa para instalar. O que já foi
-provado e o que falta está em [docs/pesquisa-barra-de-tarefas.md](docs/pesquisa-barra-de-tarefas.md).
+**Em construção.** Já existe o programa, com sete estilos, um por monitor. Faltam a doca, a janela de ajustes e o instalador. O
+que foi provado e o que falta está em [docs/pesquisa-barra-de-tarefas.md](docs/pesquisa-barra-de-tarefas.md).
+
+## Usar
+
+Abra `Soleira.exe`, com `soleira_tap.dll` na mesma pasta. Ela veste a barra e põe um ícone perto do relógio: é lá que se troca de
+estilo. Para ter a barra do Windows de volta: "Sair" no menu, **Ctrl+Alt+Shift+B**, ou "Devolver a barra do Windows" no Menu
+Iniciar. Os dois últimos funcionam mesmo com o programa travado.
+
+Também dá para mandar pela linha de comando:
+
+```
+Soleira.exe --style color --monitor 0 --set color=#10182f-#5b2350,opacity=0.9
+```
+
+Estilos: `transparent`, `frosted`, `color`, `floating-glass`, `floating-frosted`, `islands-glass`, `islands-frosted`. Ajustes:
+`color`, `opacity`, `blur`, `refraction`, `corners`, `height`, `gap` e `default`, que volta ao padrão.
 
 Feita em Rust, com Direct3D 11. Uma DLL pequena em C++ cuida da única coisa que só dá para fazer dentro do Explorer: deixar o
 fundo da barra transparente, e devolver como estava.

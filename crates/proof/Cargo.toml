@@ -6,7 +6,8 @@ license.workspace = true
 description = "The hard parts, proven one by one before anything is built on them"
 
 [dependencies]
-soleira-glass = { path = "../glass" }
+soleira-glass = { workspace = true }
+soleira-shell = { workspace = true }
 bytemuck = { workspace = true }
 image = { workspace = true }
 windows = { workspace = true }

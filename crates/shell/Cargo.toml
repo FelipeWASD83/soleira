@@ -1,0 +1,10 @@
+[package]
+name = "soleira-shell"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The taskbar of Windows seen from outside: where it is, what is on it, and the talk with the piece inside the Explorer"
+
+[dependencies]
+windows = { workspace = true }
+windows-core = { workspace = true }

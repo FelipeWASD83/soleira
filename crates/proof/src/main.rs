@@ -1,10 +1,17 @@
 //! `soleira-proof <name>`: runs one proof and prints what it measured.
+/// Without this, `overlay` finds the numbers of RivaTuner over the drawing (13,489 points of 240,000 on 30/12/2026).
+#[used]
+#[unsafe(no_mangle)]
+pub static RTSSHooksCompatibility: u32 = 0;
+
 #[allow(non_snake_case)]
 mod mirror;
 mod bare;
+mod birth;
 mod cover;
 mod region;
 mod dock;
+mod overlay;
 mod picture;
 mod selfie;
 mod shot;
@@ -17,6 +24,8 @@ fn main() {
         Some("mirror") => mirror::run(&args[1..]),
         Some("veil") => veil::run(&args[1..], false),
         Some("dock") => veil::run(&args[1..], true),
+        Some("birth") => birth::run(&args[1..]),
+        Some("overlay") => overlay::run(&args[1..]),
         Some("bare") => bare::run(&args[1..]),
         Some("parts") => parts(),
         Some("wall") => wall(&args[1..]),
@@ -27,7 +36,7 @@ fn main() {
         Some("shot") => shot::run(&args[1..]),
         Some("picture") => picture::run(&args[1..]),
         _ => {
-            eprintln!("proofs: mirror, picture, veil, dock, bare, parts, wall, selfie, shot, same, film");
+            eprintln!("proofs: mirror, picture, veil, dock, bare, birth, overlay, parts, wall, selfie, shot, same, film");
             return;
         }
     };

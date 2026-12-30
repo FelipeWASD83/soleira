@@ -2,6 +2,7 @@
 use std::path::PathBuf;
 
 fn main() {
+    println!("cargo:rustc-link-arg-bins=/EXPORT:RTSSHooksCompatibility,DATA");
     println!("cargo:rerun-if-changed=soleira.manifest");
     println!("cargo:rerun-if-changed=../../assets/soleira.ico");
     let dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());

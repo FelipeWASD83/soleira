@@ -1,5 +1,6 @@
 //! The program: listens, decides, moves what has to move, and sleeps the rest of the time.
 use crate::around;
+use crate::card;
 use crate::config::{Brake, Config, name_of};
 use crate::dress::Dress;
 use crate::ears::{Ears, Event};
@@ -7,7 +8,8 @@ use crate::guard;
 use crate::style::{Around, Color, Style};
 use crate::tray::{Choice, Facts, Seat, Tray};
 use crate::words::Lang;
-use soleira_glass::gpu::{Gpu, lost};
+use soleira_glass::card::Card;
+use soleira_glass::gpu::lost;
 use soleira_glass::monitor::{self, Monitor};
 use soleira_shell::bars;
 use soleira_shell::parts::Parts;
@@ -80,7 +82,9 @@ pub struct App {
     dresses: Vec<Dress>,
     monitors: Vec<Monitor>,
     colors: Vec<DisplayInformation>,
-    cards: Vec<Gpu>,
+    cards: Vec<Card>,
+    /// the ones that a thread is making ready
+    coming: Vec<LUID>,
     around: Around,
     calm: bool,
     awake: bool,
@@ -123,6 +127,7 @@ impl App {
                 monitors: vec![],
                 colors: vec![],
                 cards: vec![],
+                coming: vec![],
                 around: around::look(),
                 calm: around::calm(),
                 awake: true,
@@ -397,7 +402,7 @@ impl App {
             if covered != d.covered {
                 log(&format!("{}: {}", d.monitor.name, if covered { "covered, asleep" } else { "awake" }));
             }
-            let gpu = self.cards.iter().find(|g| g.luid == d.monitor.luid);
+            let gpu = self.cards.iter().map(|c| &c.gpu).find(|g| g.luid == d.monitor.luid);
             if let Err(e) = d.attend(gpu, covered, secret) {
                 broken = Some(e);
                 d.break_glass();
@@ -412,17 +417,23 @@ impl App {
     /// Gives glass to who should have it, and lets the card go when nobody has.
     fn glass(&mut self) {
         let mut next: Option<Instant> = None;
+        // opening the eyes takes tens of milliseconds, the length of many frames: never while something moves. The loop comes back
+        // here when all is still.
+        let still = !self.dresses.iter().any(|d| d.moving() && !d.covered);
         for d in &mut self.dresses {
             if d.lacks_glass() {
                 let luid = d.monitor.luid;
-                if !self.cards.iter().any(|g| g.luid == luid) {
-                    match Gpu::new(d.monitor.adapter.as_ref()) {
-                        Ok(g) => self.cards.push(g),
-                        Err(e) => log(&format!("no card: {e}")),
+                let Some(gpu) = self.cards.iter().map(|c| &c.gpu).find(|g| g.luid == luid) else {
+                    if !self.coming.contains(&luid) {
+                        self.coming.push(luid);
+                        card::prepare(&d.monitor, self.ears.mouth.clone());
                     }
+                    continue;
+                };
+                if !still {
+                    continue;
                 }
-                let made = self.cards.iter().find(|g| g.luid == luid).ok_or_else(|| soleira_glass::gpu::fail("no card")).and_then(|g| d.glaze(g));
-                if let Err(e) = made {
+                if let Err(e) = d.glaze(gpu) {
                     log(&format!("no glass on {}: {e}", d.monitor.name));
                     d.break_glass();
                 }
@@ -431,7 +442,7 @@ impl App {
                 next = Some(next.map_or(t, |n| n.min(t)));
             }
         }
-        self.cards.retain(|g| self.dresses.iter().any(|d| d.has_glass() && d.monitor.luid == g.luid));
+        self.cards.retain(|c| self.dresses.iter().any(|d| (d.has_glass() || d.lacks_glass()) && d.monitor.luid == c.gpu.luid));
         if let Some(t) = next {
             self.after(Later::Glass, t.saturating_duration_since(Instant::now()).as_millis() as u64 + 1);
         }
@@ -550,6 +561,14 @@ impl App {
                 }
             }
             Event::Tap(a) => self.piece_answered(a),
+            Event::Card(luid, made) => {
+                self.coming.retain(|l| *l != luid);
+                match made {
+                    Ok(c) => self.cards.push(c),
+                    Err(_) => self.dresses.iter_mut().filter(|d| d.monitor.luid == luid && d.lacks_glass()).for_each(Dress::break_glass),
+                }
+                self.after(Later::Glass, 0);
+            }
         }
         true
     }
@@ -597,6 +616,7 @@ impl App {
             let wait = self.later.iter().map(|x| x.1.saturating_duration_since(now)).chain(self.dresses.iter().filter_map(Dress::doubt_in)).min();
             let ms = wait.map_or(INFINITE, |w| w.as_millis() as u32 + 1);
             let woke = unsafe { MsgWaitForMultipleObjectsEx(Some(&handles), ms, QS_ALLINPUT, MWMO_INPUTAVAILABLE) }.0.wrapping_sub(WAIT_OBJECT_0.0) as usize;
+            let turn = Instant::now();
 
             // the wait takes the ring away: whoever rang must be told now
             match woke {
@@ -637,11 +657,14 @@ impl App {
                         log(&format!("the compositor refused: {e}"));
                     }
                 }
-                if self.dresses.iter().all(|d| !d.moving()) {
+                if !self.dresses.iter().any(|d| d.moving() && !d.covered) {
                     self.after(Later::Glass, 0);
                 }
             }
             self.draw();
+            if turn.elapsed() > Duration::from_millis(50) {
+                log(&format!("a slow turn{}: {} ms", if moving { " while moving" } else { "" }, turn.elapsed().as_millis()));
+            }
             if crate::noisy() && told.elapsed() > Duration::from_secs(5) {
                 told = Instant::now();
                 for d in &mut self.dresses {
@@ -656,7 +679,7 @@ impl App {
         let mut fell = false;
         let lose = crate::noisy() && unsafe { OpenEventW(SYNCHRONIZATION_SYNCHRONIZE, false, LOSE).is_ok_and(|e| { let rang = WaitForSingleObject(e, 0) == WAIT_OBJECT_0; let _ = CloseHandle(e); rang }) };
         for d in &mut self.dresses {
-            let Some(gpu) = self.cards.iter().find(|g| g.luid == d.monitor.luid) else { continue };
+            let Some(gpu) = self.cards.iter().map(|c| &c.gpu).find(|g| g.luid == d.monitor.luid) else { continue };
             let drawn = if lose && d.has_glass() { Err(windows::Win32::Graphics::Dxgi::DXGI_ERROR_DEVICE_REMOVED.into()) } else { d.draw(gpu) };
             if let Err(e) = drawn {
                 log(&format!("the glass of {} fell: {e}", d.monitor.name));
@@ -672,7 +695,7 @@ impl App {
             for d in self.dresses.iter_mut().filter(|d| d.monitor.luid == luid && d.has_glass()) {
                 d.break_glass();
             }
-            self.cards.retain(|g| g.luid != luid);
+            self.cards.retain(|c| c.gpu.luid != luid);
             // the driver may have left another list of cards
             self.after(Later::Refresh, 900);
         }

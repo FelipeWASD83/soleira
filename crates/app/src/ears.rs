@@ -1,5 +1,6 @@
 //! What Windows tells: nobody here asks again and again. Everything becomes an [`Event`] in one line.
 use crate::tray::Choice;
+use soleira_glass::card::Card;
 use soleira_shell::bars;
 use soleira_shell::parts::Parts;
 use soleira_shell::tap::Page;
@@ -36,6 +37,8 @@ pub enum Event {
     Pick(Choice),
     Parts(isize, Option<Parts>),
     Tap(std::result::Result<Page, String>),
+    /// a graphics card is ready, or could not be
+    Card(LUID, std::result::Result<Card, String>),
     End,
 }
 

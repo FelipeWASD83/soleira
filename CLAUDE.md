@@ -9,8 +9,9 @@ inglês; tela em português e inglês; documentação e commits em português.
 
 ## Onde está
 
-Etapas a (provas) e b (os sete estilos da barra, um por monitor, com freio e volta) prontas na 0.3.0. A b passou em todas as
-baterias do Windows Sandbox e ainda não rodou na tela real (`tools/tour.py`). Faltam: c (doca), d (situações e cor que acompanha), e (janela, meus estilos,
+Etapas a (provas) e b (os sete estilos da barra, um por monitor, com freio e volta) prontas; versão 0.3.1. A b passou em todas
+as baterias do Windows Sandbox. Na tela real, a 0.3.0 mostrou defeitos, corrigidos na 0.3.1; falta repetir o passeio
+(`tools/tour.py`) com ela. Faltam: c (doca), d (situações e cor que acompanha), e (janela, meus estilos,
 atalhos, instalador), f (Desktop Glow). **Cada etapa só começa com o aval dele.** Falta também refazer o custo com
 `tools/cost.py`, com a placa livre. Resultados e números em `docs/pesquisa-barra-de-tarefas.md`: ler antes de mudar qualquer
 decisão daqui.
@@ -42,11 +43,13 @@ decisão daqui.
 - `tap/`: a DLL. `order.h` é a conversa (repetida em `crates/shell/src/tap.rs`); `test/host.cpp` é o Explorer de mentira.
 - `tools/`: `cargo-idle.ps1` (compila sem pesar), `build-tap.cmd [test]`, `test-tap.sh`, `prove.py`, `cost.py`,
   `sandbox.ps1 -Battery inside|together|open` e `in-sandbox.sh` (um comando no Sandbox já aberto), `tour.py` (os estilos na tela
-  real), `contrast.py` (texto contra fundo; meta 4,5), `sheet.py` e `films.py` (folhas para olhar), `make-icon.py`.
+  real; no fim conta as travadas), `contrast.py` (texto contra fundo; meta 4,5), `sheet.py` e `films.py` (folhas para olhar), `make-icon.py`.
 
 ## Como rodar
 
 - `tools\cargo-idle.ps1 build --release -p soleira-proof` e `tools\cargo-idle.ps1 test --release -p soleira-glass`.
+- Sem abrir nada na tela: `soleira-proof birth` mede cada passo de criar um vidro em cada monitor, e `overlay` diz se um medidor
+  de quadros escreve por cima do desenho.
 - Fotos em memória, sem abrir nada: `target\release\soleira-proof picture build\photos [fundo.png]`. As `smoke-*` são o tema
   escuro sobre fundo claro.
 - DLL: `tools\build-tap.cmd test`, depois `sh tools/test-tap.sh target/release/soleira-proof.exe`.
@@ -74,4 +77,8 @@ decisão daqui.
 - Enquanto os botões da barra deslizam, a acessibilidade diz uma ponta certa e a outra errada: `Parts::settled` completa pela
   simetria. Com a barra escondida ela diz bobagem: `Parts::read` devolve nada.
 - O Sandbox vem com as animações do Windows desligadas, e aí o programa salta em vez de animar, como deve.
+- **Nunca criar placa nem usar shader pela primeira vez no laço que move a barra.** O driver compila no primeiro uso: 4,1 s no
+  vídeo integrado do PC dele, uma vez por nome de executável. É o `Order::make` de `glass/src/card.rs`, numa thread. O diário
+  escreve `a slow turn` quando uma volta do laço passa de 50 ms. Abrir a captura leva isso, então o vidro só nasce com a barra parada (`App::glass`). Para ver a primeira vez de novo, copiar o `.exe` com outro nome.
+- `RTSSHooksCompatibility` exportado no `.exe` (e no `soleira-proof`) é o que mantém o RivaTuner fora da barra.
 - A DLL vale para todas as barras de uma vez: não existe "original do Windows" só num monitor.

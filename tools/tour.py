@@ -26,6 +26,8 @@ class Touched(Exception):
 
 def main():
     os.makedirs(HOME, exist_ok=True)
+    if os.path.exists(ENV["SOLEIRA_LOG"]):
+        os.remove(ENV["SOLEIRA_LOG"])
     running = subprocess.run(["tasklist"], capture_output=True, text=True, errors="replace").stdout
     for other in ("TranslucentTB", "Soleira.exe"):
         if other in running:
@@ -61,6 +63,9 @@ def main():
         subprocess.run([APP, "--style", "floating-glass", "--monitor", "all"], env=ENV)
         wait(2.5)
         print("the whole tour")
+        with open(ENV["SOLEIRA_LOG"], encoding="utf-8") as f:
+            slow = [line.strip() for line in f if "slow turn" in line or "a card in" in line]
+        print("\n".join(slow) or "never stuck")
     except Touched:
         print("somebody is here: stopped")
     finally:

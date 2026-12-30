@@ -6,9 +6,16 @@
 //! `--style <name> [--monitor <number>|all] [--set color=#102030-#304050,opacity=0.8]`.
 #![windows_subsystem = "windows"]
 
+/// Programs that count frames look for this name and stay out: they would write their numbers over the glass, and so over the
+/// taskbar. RivaTuner documents it.
+#[used]
+#[unsafe(no_mangle)]
+pub static RTSSHooksCompatibility: u32 = 0;
+
 #[allow(non_snake_case)]
 mod app;
 mod around;
+mod card;
 mod config;
 mod dress;
 mod ears;

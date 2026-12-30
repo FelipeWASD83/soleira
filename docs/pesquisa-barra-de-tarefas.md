@@ -153,6 +153,17 @@ formas de captura que eles usam); vídeo protegido; clique na doca, que ainda é
 usar só o papel de parede como fundo, que deixaram de ser necessários com a lista de exclusão; a área de trabalho inteira
 parada, porque o papel de parede dali é animado; horas seguidas de uso.
 
+### A etapa b na tela real (30/12/2026, build 26300, dois monitores)
+
+Primeira rodada (0.3.0), os sete estilos em 3440 × 1440 com HDR e em 1080 × 1920: a barra voltou igual nos dois (diferença de no
+máximo 1 em 255). Três defeitos, que o Sandbox não mostrou:
+
+| Defeito | Causa medida | Conserto |
+|---|---|---|
+| Barra parada 5 s no meio da primeira troca para vidro | O driver compila os shaders no primeiro uso: 0,8 s na placa dedicada, 4,1 s no vídeo integrado, onde está o monitor em pé | A placa é preparada numa thread. Com o driver a frio, a espera do laço caiu para 1,2 ms (`birth`) |
+| Soluço de 60 a 120 ms na troca, mesmo com a placa pronta | Abrir a captura e dar o primeiro quadro | A forma muda no fosco e o vidro só nasce com tudo parado |
+| Números do RivaTuner sobre a barra | Ele entra em todo programa que desenha: 13.489 pontos escritos (`overlay`) | Export documentado por ele: 0 pontos, com ele dentro do processo |
+
 ## Descobertas que mudam as próximas etapas
 - **Só janela visível entra na lista de exclusão.** Escondida, o Windows aceita e ignora. Depois de aceita, sobrevive a esconder
   e mostrar de novo. Explorer reiniciado tem barra nova: a lista precisa ser entregue outra vez.

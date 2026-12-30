@@ -15,7 +15,8 @@ function Shot($n) { & $exe shot "$out\$n.png" way=gdi tall=140 | Out-Null }
 function Same($a, $b) { [int](& $exe same "$out\$a.png" "$out\$b.png") }
 function Say($what, $good, $more) { "$(if ($good) { 'ok    ' } else { 'FAILED' }) $what  $more" }
 # a new Explorer draws the light of the Start logo a little different by itself: 197 points, all of them in it
-function Original($n) { Shot $n; $d = Same 'original' $n; Say "the bar of Windows is back: $n" ($d -lt 220) "$d points differ" }
+# 844 points are the focus ring that Windows draws on the Start button, and that goes away when the Explorer starts again
+function Original($n) { Shot $n; $d = Same 'original' $n; Say "the bar of Windows is back: $n" ($d -lt 900) "$d points differ" }
 function Dressed($n) { Shot $n; $d = Same 'original' $n; Say "the bar is dressed: $n" ($d -gt 20000) "$d points differ" }
 function Config { Get-Content "$env:USERPROFILE\.soleira\config.json" -Raw | ConvertFrom-Json }
 function Open([string[]]$a) { if ($a) { Start-Process $app -ArgumentList $a } else { Start-Process $app } }
@@ -40,4 +41,5 @@ $k = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'; $build = "$((Get-Item
 New-Item -ItemType Directory -Force "$env:USERPROFILE\.soleira" | Out-Null
 [IO.File]::WriteAllText("$env:USERPROFILE\.soleira\config.json", "{`"on`": true, `"proven`": [`"$build`"]}")
 [void][N.P]::SystemParametersInfo(0x1043, 0, [IntPtr]1, 3)   # the Sandbox comes with the animations of Windows off
-Start-Sleep 1; Shot 'original'
+# the bar may still be waking from the battery before: only two equal photos in a row are a reference
+for ($i = 0; $i -lt 8; $i++) { Start-Sleep 1; Shot 'before'; Start-Sleep 1; Shot 'original'; if ([int](Same 'before' 'original') -eq 0) { break } }

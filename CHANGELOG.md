@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.1 (30/12/2026)
+
+**Corrigido**
+- Na primeira vez que o vidro aparecia numa placa, a barra parava no meio da troca de estilo, por até 5 segundos num vídeo
+  integrado. Agora a placa é preparada por fora, com o fosco no lugar até o vidro ficar pronto.
+- A troca do fosco para o vidro dava um soluço: agora o vidro só entra depois que a barra parou de se transformar.
+- O medidor do RivaTuner (MSI Afterburner) escrevia os números dele por cima da barra.
+
 ## 0.3.0 (30/12/2026)
 
 Primeira versão que dá para usar: o programa `Soleira.exe`, ainda sem instalador e sem janela de ajustes.

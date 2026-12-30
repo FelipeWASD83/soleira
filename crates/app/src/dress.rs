@@ -309,6 +309,12 @@ impl Dress {
         Some(out)
     }
     /// The buttons of Windows went away, or came back.
+    pub fn fade(&self, time: Duration) {
+        let _ = self.pane.fade(time);
+    }
+    pub fn vanish(&self) {
+        self.pane.hide();
+    }
     pub fn trim(&mut self, on: bool) {
         if on != self.cut {
             self.cut = on;

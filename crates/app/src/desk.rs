@@ -110,7 +110,7 @@ pub struct Desk {
     /// it was told to hide and did not yet
     pub nudge: bool,
     finger: Finger,
-    sheet: Option<Sheet>,
+    pub sheet: Option<Sheet>,
     float: Option<Float>,
     /// what one thing may look like, while it is shown
     looks: Option<(Kind, u32, Vec<(Option<&'static str>, Tile)>)>,

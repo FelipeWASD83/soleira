@@ -3,7 +3,9 @@
 use crate::effect;
 use crate::style::{Levels, MOST};
 use soleira_glass::surface::{self, Chain};
+use std::time::Duration;
 use windows::Foundation::Numerics::{Vector2, Vector3};
+use windows::Foundation::TimeSpan;
 use windows::Graphics::SizeInt32;
 use windows::UI::Color;
 use windows::UI::Composition::Desktop::DesktopWindowTarget;
@@ -320,6 +322,13 @@ impl Pane {
     /// On the screen, over everything.
     pub fn raise(&self) {
         let _ = unsafe { SetWindowPos(self.hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW | SWP_NOOWNERZORDER) };
+    }
+    /// Goes out little by little, by itself.
+    pub fn fade(&self, time: Duration) -> Result<()> {
+        let less = self.comp.CreateScalarKeyFrameAnimation()?;
+        less.InsertKeyFrame(1.0, 0.0)?;
+        less.SetDuration(TimeSpan { duration: (time.as_nanos() / 100) as i64 })?;
+        self.root.StartAnimation(h!("Opacity"), &less)
     }
     pub fn hide(&self) {
         let _ = unsafe { ShowWindow(self.hwnd, SW_HIDE) };

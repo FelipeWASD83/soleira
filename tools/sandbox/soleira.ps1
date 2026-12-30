@@ -38,7 +38,8 @@ function Theme($light) {
 if (Ours) { Quit; Ours | Stop-Process -Force; Start-Sleep 1 }
 Copy-Item "$out\Soleira.exe", "$out\soleira-proof.exe" $here -Force
 try { Copy-Item "$out\soleira_tap.dll" $here -Force -ErrorAction Stop } catch { }   # locked while the Explorer has it
-$env:SOLEIRA_LOG = "$out\diary.txt"; Remove-Item $env:SOLEIRA_LOG -ErrorAction SilentlyContinue
+# on the disk of the Sandbox: the shared folder waits for the disk of the PC, and the program with it. in-sandbox.sh brings it out
+$env:SOLEIRA_LOG = "$env:SystemDrive\soleira-diary\diary.txt"; New-Item (Split-Path $env:SOLEIRA_LOG) -ItemType Directory -Force | Out-Null; Remove-Item $env:SOLEIRA_LOG -ErrorAction SilentlyContinue
 # each battery starts from nothing, on a Windows that counts as checked
 $k = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'; $build = "$((Get-ItemProperty $k).CurrentBuild).$((Get-ItemProperty $k).UBR)"
 New-Item -ItemType Directory -Force "$env:USERPROFILE\.soleira" | Out-Null

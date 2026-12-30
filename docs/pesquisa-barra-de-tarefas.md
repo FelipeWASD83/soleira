@@ -108,15 +108,29 @@ volta do laço passou de 50 ms ao esconder e voltar.
 Trocar de estilo deixava a barra sem fundo por um quadro: a roupa antiga saía antes de a nova chegar à tela. Agora ela sai 20 ms
 depois, e o buraco não apareceu em nenhuma de nove trocas filmadas.
 
-**Sem explicação ainda:** travadas soltas do laço, de 50 a 917 ms, quase todas quando muitas janelas abrem de uma vez ou quando
-a lista de programas chega. Não se repetem quando a mesma bateria roda de novo, e não se sabe se são do programa ou da máquina
-virtual. O diário diz em que passo o tempo foi gasto (`a slow turn`, `the programs took`); conferir na tela real.
+**Travadas soltas do laço, de 50 ms a 4,3 s:** apareceram em rodadas soltas, em passos diferentes, e na pior delas uma prova da
+`hands` falhou. Causa provável: o diário, que era escrito dentro do laço numa pasta compartilhada com o PC, com uma compilação
+grande usando o disco dele. Numa delas o evento levou 1157 ms e os passos medidos somaram 42 ms. Repetidas sem a compilação e com
+a placa a 98%, `hands` (duas vezes) e `icons` não tiveram nenhuma. O diário passou para o disco do Sandbox. Não se provou com a
+compilação ligada de novo.
 
 Não deu para provar ali: os lados da barra (só por teste unitário), dois monitores, 250 Hz e HDR. No filme a 32 Hz, o painel fica
 um quadro atrás dos ícones quando a doca começa a sair: conferir na tela real.
 
 **Limites:** o selo que um programa comum põe sobre o próprio ícone não é visível de fora (a quantidade de avisos que a barra
 diz, sim). Esconder sozinha é uma opção do Windows e vale para todas as barras.
+
+### A doca na tela real (30/12/2026, build 26300)
+Passeio de `tools/tour-dock.py`: vidro no de 3440 × 1440, 250 Hz e HDR; fosca no de 1080 × 1920, 144 Hz.
+
+- Nasceu, fez a onda e mostrou os nomes nos dois, sem nenhuma volta do laço acima de 50 ms, em duas aberturas completas.
+- Dez segundos parada: 0,09 s de processador (0,9% de um núcleo) e 84 MB privados. O vidro desenhou uns 20 quadros por segundo,
+  porque o papel de parede se mexe; a fosca, nenhum quadro nosso.
+- **Defeito achado ali:** ao sair, a barra era devolvida antes de a doca sumir, e os ícones do Windows apareciam por cima dela.
+  Corrigido e filmado no Sandbox.
+- A barra voltou igual, menos a lupa da pesquisa: volta cinza e recupera a cor sozinha (uma vez, medida, em menos de dois
+  minutos). Só acontece depois de uma doca; o motivo não foi achado.
+- Não visto ali: janelas ao vivo, menus e arrastar, porque o passeio não clica e só havia uma janela aberta.
 
 ### Na tela real, com o vidro corrigido (30/12/2026)
 No PC de verdade (RTX 5070, 3440 × 1440 a 125%, 250 Hz, HDR ligado), tema escuro, sem ninguém tocando. O TranslucentTB estava

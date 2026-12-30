@@ -55,12 +55,19 @@ class Hand:
 
     def go(self, x, y):
         self.look()
-        user.SetCursorPos(int(x), int(y))
-        self.put, self.mark = self.where(), prove.touched()
+        self.put = int(x), int(y)
+        user.SetCursorPos(*self.put)
+        # Windows takes a moment to say the new place: read too soon, our own step looks like the hand of somebody
+        until = time.time() + 0.05
+        while self.where() != self.put and time.time() < until:
+            time.sleep(0.001)
+        self.mark = prove.touched()
 
     def look(self):
-        if prove.touched() != self.mark or self.where() != self.put:
-            raise Touched
+        if self.where() != self.put:
+            raise Touched(f"the pointer went from {self.put} to {self.where()}")
+        if prove.touched() != self.mark:
+            raise Touched("a key, a button or the wheel")
 
     def wait(self, seconds):
         until = time.time() + seconds
@@ -109,7 +116,7 @@ def main():
             subprocess.run([APP, "--style", style, "--monitor", m], env=ENV)
         while birth.poll() is None:
             hand.wait(0.05)
-        hand.wait(4)
+        hand.wait(1.5)
         shot("1-dock")
         for n, (corner, dock) in enumerate(sorted(seats().items(), key=lambda s: -len(s[1]))):
             print(n, corner, len(dock), "things")
@@ -134,12 +141,14 @@ def main():
         b = subprocess.run(p, capture_output=True, text=True).stdout.split()
         print(f"ten seconds at rest: processor {a[0]} s to {b[0]} s, private memory {b[1]} MB")
         print("the whole tour")
-    except Touched:
-        print("somebody is here: stopped")
+    except Touched as why:
+        print(f"somebody is here: stopped ({why})")
     finally:
         subprocess.run([APP, "--quit"], env=ENV)
         if hand.where() == hand.put:
             user.SetCursorPos(*hand.first)
+    if not os.path.exists(DIARY):
+        return print("it had not opened yet: nothing was changed")
     with open(DIARY, encoding="utf-8") as f:
         print("\n".join(l.strip() for l in f if re.search("slow turn|took|a card in|refused|frames", l)))
     time.sleep(1.5)

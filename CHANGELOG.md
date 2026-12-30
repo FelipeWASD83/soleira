@@ -7,7 +7,7 @@ A doca.
 **Novo**
 - Dois estilos novos, **Doca de vidro** e **Doca fosca**: um painel flutuante no centro, com os programas fixados na sua barra e
   os abertos. Relógio, bandeja e avisos continuam os do Windows, numa ilha do lado. Na primeira vez, o monitor principal ganha a
-  de vidro e o outro a fosca.
+  de vidro, e os outros ficam com a barra fosca de antes.
 - Os ícones crescem em onda com o mouse, pulam ao abrir, marcam quem está aberto e mostram a quantidade de avisos. Uma lente
   desliza até o programa em uso.
 - Clique abre, alterna e minimiza; botão do meio abre outra janela; arrastar muda a ordem; soltar um arquivo num ícone abre com

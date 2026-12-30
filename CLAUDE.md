@@ -10,8 +10,8 @@ inglês; tela em português e inglês; documentação e commits em português.
 ## Onde está
 
 Etapas a (provas), b (os sete estilos da barra, um por monitor, com freio e volta) e c (as duas docas, com os ícones do Windows
-trocáveis) feitas; versão 0.4.0. A b tem o aval dele. A c passou em todas as baterias do Windows Sandbox e **ainda não rodou na tela
-real**: falta o passeio (`tools/tour-dock.py`) e o aval dele. Faltam: d (situações e cor que acompanha), e (janela, meus estilos,
+trocáveis) feitas; versão 0.4.0. A b tem o aval dele. A c passou em todas as baterias do Windows Sandbox e no
+passeio pelos dois monitores do PC (`tools/tour-dock.py`): falta o aval dele. Faltam: d (situações e cor que acompanha), e (janela, meus estilos,
 atalhos, instalador), f (Desktop Glow). **Cada etapa só começa com o aval dele.** Falta também refazer o custo com
 `tools/cost.py`, com a placa livre. Resultados e números em `docs/pesquisa-barra-de-tarefas.md`: ler antes de mudar qualquer
 decisão daqui.
@@ -60,7 +60,7 @@ decisão daqui.
 - Baterias do programa: `tools\sandbox.ps1 -Battery open` e depois, uma por vez, `OUT=open sh tools/in-sandbox.sh
   @tools/sandbox/X.ps1` com `falls`, `slow`, `brake`, `life`, `hide`, `card`, `screen` (com `resize-sandbox.ps1` do lado de fora) e
   `look`/`swap` para fotos (os dois pedem os estilos por argumento; sem eles não provam nada). Da doca (`dock.ps1` é a biblioteca delas): `births` (abre 14 vezes), `dock-keys`, `dock-hide`, `dock-look`, `hands` (mouse, menus e
-  arrastar), `icons`, `bin`, `crowd` (40 fixados e 50 janelas; numa tela estreita, `resize-sandbox.ps1 800 922 60`) e `dead`. **Mexeu no programa? Todas de novo antes da tela real.**
+  arrastar), `icons`, `bin`, `leave`, `crowd` (40 fixados e 50 janelas; numa tela estreita, `resize-sandbox.ps1 800 922 60`) e `dead`. **Mexeu no programa? Todas de novo antes da tela real.**
 - `SOLEIRA_LOG=arquivo` escreve um diário; `SOLEIRA_HOME=pasta` usa outra configuração.
 - `prove.py`, `tour.py` e `cost.py` usam as cópias em `build\`: copiar depois de compilar.
 
@@ -86,6 +86,10 @@ decisão daqui.
   vídeo integrado do PC dele, uma vez por nome de executável. É o `Order::make` de `glass/src/card.rs`, numa thread. O diário
   escreve `a slow turn` quando uma volta do laço passa de 50 ms. Abrir a captura também é numa thread (`eye::Order`), e enquanto isso o vidro usa a última imagem (`memory` em `dress.rs`); o vidro só nasce com a barra parada (`App::glass`). Para ver a primeira vez de novo, copiar o `.exe` com outro nome.
 - A roupa antiga de uma barra só sai 20 ms depois da nova (`Later::Shed`): tirar na hora deixa um quadro sem fundo.
+- Ao sair, a doca some antes de a barra ser devolvida inteira (`App::undress`): na ordem contrária os ícones do Windows aparecem
+  por cima dela. `tools/sandbox/leave.ps1` filma isso.
+- Travada de segundos no Sandbox pode ser o diário: ele é escrito no laço, e na pasta compartilhada espera o disco do PC. Por isso
+  fica no disco do Sandbox (`soleira.ps1`) e o `in-sandbox.sh` o traz no fim.
 - `RTSSHooksCompatibility` exportado no `.exe` (e no `soleira-proof`) é o que mantém o RivaTuner fora da barra.
 - **A DLL não sai do Explorer do PC até ele reiniciar.** Versão nova dela roda de outra pasta (`tour-dock.py` usa
   `build\run-<versão>`); o instalador da etapa e precisa contar com isso.

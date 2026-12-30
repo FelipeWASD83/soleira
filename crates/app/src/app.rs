@@ -4,7 +4,7 @@ use crate::card;
 use crate::config::{Brake, Config, name_of};
 use crate::desk::Desk;
 use crate::dress::Dress;
-use crate::ears::{Ears, Event};
+use crate::ears::{Ears, Event, pump};
 use crate::guard;
 use crate::style::{Around, Color, Style};
 use crate::tray::{Choice, Facts, Seat, Tray};
@@ -49,6 +49,8 @@ const LOSE: PCWSTR = w!("Local\\Soleira.Lose");
 
 /// Between two readings of the buttons, in milliseconds. It grows while nothing changes: some titles never rest.
 const LULL: u64 = 180;
+/// How long a dock takes to go away when the bar of Windows comes back.
+const LEAVE: Duration = Duration::from_millis(130);
 /// The diary tells of what takes longer than this.
 const SLOW: Duration = Duration::from_millis(50);
 
@@ -211,15 +213,31 @@ impl App {
             }
         }
     }
-    /// The bar of Windows comes back, and only then what was behind it goes away.
+    /// The bar of Windows comes back, and only then what was behind it goes away. A dock is not behind it: it goes away
+    /// before the buttons of Windows come back to where it is.
     fn undress(&mut self) {
-        self.give_back();
+        self.desk.sheet = None;
         if self.piece != Piece::Out {
             let turn = self.tap.ask(0);
             let back = self.tap.answer(turn, Duration::from_millis(1500));
             log(&format!("given back: {back:?}"));
             self.piece = Piece::Out;
         }
+        if self.dresses.iter().any(Dress::docked) {
+            let time = if self.calm { Duration::ZERO } else { LEAVE };
+            let docks = || self.dresses.iter().filter(|d| d.docked());
+            if !time.is_zero() {
+                docks().for_each(|d| d.fade(time));
+                // the compositor only hears of it when this thread takes its messages
+                let until = Instant::now() + time;
+                while Instant::now() < until {
+                    pump();
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+            }
+            docks().for_each(Dress::vanish);
+        }
+        self.give_back();
         self.dresses.clear();
         self.cards.clear();
         self.later.clear();

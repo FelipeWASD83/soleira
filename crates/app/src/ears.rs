@@ -194,11 +194,15 @@ impl Ears {
         }
     }
     pub fn all(&self) -> Vec<Event> {
-        let mut m = MSG::default();
-        while unsafe { PeekMessageW(&mut m, None, 0, 0, PM_REMOVE) }.as_bool() {
-            let _ = unsafe { DispatchMessageW(&m) };
-        }
+        pump();
         HEARD.take().into_iter().chain(self.from.try_iter()).collect()
+    }
+}
+/// Takes the messages of the windows of this thread. What they say stays in `HEARD`.
+pub fn pump() {
+    let mut m = MSG::default();
+    while unsafe { PeekMessageW(&mut m, None, 0, 0, PM_REMOVE) }.as_bool() {
+        let _ = unsafe { DispatchMessageW(&m) };
     }
 }
 impl Drop for Ears {

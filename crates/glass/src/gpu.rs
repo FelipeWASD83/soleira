@@ -14,6 +14,7 @@ pub fn fail(what: &str) -> Error {
 /// The vendor id of Intel, for drawing test images away from the dedicated card.
 pub const INTEL: u32 = 0x8086;
 
+#[derive(Clone)]
 pub struct Gpu {
     pub device: ID3D11Device,
     pub ctx: ID3D11DeviceContext,
@@ -25,6 +26,7 @@ pub struct Gpu {
 }
 
 /// One texture with its views: one to read all the levels, one to draw on each level.
+#[derive(Clone)]
 pub struct Tex {
     pub tex: ID3D11Texture2D,
     pub srv: ID3D11ShaderResourceView,

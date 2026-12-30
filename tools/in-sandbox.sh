@@ -5,7 +5,7 @@
 # (the Sandbox must have been opened by tools/sandbox.ps1 -Battery open, or by any other battery: OUT=name)
 cd "$(dirname "$0")/.." || exit 1
 out=build/sandbox/${OUT:-open}
-cp build/Soleira.exe build/soleira-proof.exe build/tap/soleira_tap.dll tools/sandbox/common.ps1 tools/sandbox/soleira.ps1 tools/sandbox/window.ps1 $out/ 2>/dev/null
+cp tools/sandbox/dock.ps1 build/Soleira.exe build/soleira-proof.exe build/tap/soleira_tap.dll tools/sandbox/common.ps1 tools/sandbox/soleira.ps1 tools/sandbox/window.ps1 $out/ 2>/dev/null
 rm -f $out/now.txt
 export MSYS2_ARG_CONV_EXCL='*'
 case "$1" in

@@ -3,9 +3,6 @@
 
 use soleira_glass::gpu::{Gpu, Tex, fail};
 use soleira_glass::material::{Lens, Mark, Piece};
-use windows::Win32::Foundation::SIZE;
-use windows::Win32::Graphics::Gdi::*;
-use windows::Win32::UI::Shell::*;
 use windows::core::*;
 
 pub struct Icon {
@@ -15,84 +12,14 @@ pub struct Icon {
     pub color: [f32; 3],
 }
 
-/// Icons come with any margin inside. Cuts it away and gives every one the same weight: a plate that fills its square
-/// looks bigger than a figure, so it gets a little less room. Returns the side of the new picture.
-fn same_weight(w: i32, h: i32, bits: &[u8]) -> (i32, Vec<u8>) {
-    let at = |x: i32, y: i32| ((y * w + x) * 4) as usize;
-    let (mut l, mut t, mut r, mut b, mut full) = (w, h, -1, -1, 0i64);
-    for y in 0..h {
-        for x in 0..w {
-            if bits[at(x, y) + 3] > 24 {
-                (l, t, r, b) = (l.min(x), t.min(y), r.max(x), b.max(y));
-                full += 1;
-            }
-        }
-    }
-    if r < l {
-        return (w, bits.to_vec());
-    }
-    let (bw, bh) = (r - l + 1, b - t + 1);
-    let filled = full as f32 / (bw * bh) as f32;
-    let room = if filled > 0.90 && (bw - bh).abs() * 8 < bw { 0.90 } else { 0.98 };
-    let side = ((bw.max(bh) as f32 / room).round() as i32).max(1);
-    let (dx, dy) = (l - (side - bw) / 2, t - (side - bh) / 2);
-    let mut out = vec![0u8; (side * side * 4) as usize];
-    for y in 0..side {
-        for x in 0..side {
-            let (sx, sy) = (x + dx, y + dy);
-            if (l..=r).contains(&sx) && (t..=b).contains(&sy) {
-                let to = ((y * side + x) * 4) as usize;
-                out[to..to + 4].copy_from_slice(&bits[at(sx, sy)..at(sx, sy) + 4]);
-            }
-        }
-    }
-    (side, out)
-}
-/// The mean of the pixels, each worth as much as it is colourful.
-fn main_color(bits: &[u8]) -> [f32; 3] {
-    let (mut sum, mut weight) = ([0.0f32; 3], 1e-3);
-    for p in bits.chunks_exact(4).step_by(7) {
-        let k = [p[2] as f32 / 255.0, p[1] as f32 / 255.0, p[0] as f32 / 255.0];
-        let high = k[0].max(k[1]).max(k[2]);
-        let w = (high - k[0].min(k[1]).min(k[2])).powi(2) * p[3] as f32 / 255.0 + 0.0005;
-        (0..3).for_each(|i| sum[i] += k[i] * w);
-        weight += w;
-    }
-    let k = sum.map(|x| x / weight);
-    let high = k[0].max(k[1]).max(k[2]).max(0.05);
-    k.map(|x| x / high)
-}
-
-/// The icon Windows shows for a file or for `shell:AppsFolder\<program>`, with smaller levels so that every size is sharp.
+/// The icon Windows shows for a file or for `shell:AppsFolder\\<program>`, with smaller levels so that every size is sharp.
 pub fn icon_of(gpu: &Gpu, path: &str) -> Result<(Tex, [f32; 3])> {
-    const SIDE: i32 = 256;
-    unsafe {
-        let item: IShellItemImageFactory = SHCreateItemFromParsingName(&HSTRING::from(path), None)?;
-        let bmp = item.GetImage(SIZE { cx: SIDE, cy: SIDE }, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK)?;
-        let mut head = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, ..Default::default() }, ..Default::default() };
-        let dc = CreateCompatibleDC(None);
-        GetDIBits(dc, bmp, 0, 0, None, &mut head, DIB_RGB_COLORS);
-        let (w, h) = (head.bmiHeader.biWidth, head.bmiHeader.biHeight.abs());
-        head.bmiHeader.biHeight = -h;
-        head.bmiHeader.biBitCount = 32;
-        head.bmiHeader.biCompression = BI_RGB.0;
-        let mut bits = vec![0u8; (w * h * 4) as usize];
-        let got = GetDIBits(dc, bmp, 0, h as u32, Some(bits.as_mut_ptr() as _), &mut head, DIB_RGB_COLORS);
-        let _ = DeleteDC(dc);
-        let _ = DeleteObject(bmp.into());
-        if got == 0 {
-            return Err(fail("no icon"));
-        }
-        let color = main_color(&bits);
-        let (side, bits) = same_weight(w, h, &bits);
-        let t = gpu.texture(side as u32, side as u32, Common_BGRA, 0)?;
-        gpu.ctx.UpdateSubresource(&t.tex, 0, None, bits.as_ptr() as _, side as u32 * 4, 0);
-        gpu.shrink(&t);
-        Ok((t, color))
-    }
+    let i = soleira_shell::icon::of_path(path).ok_or_else(|| fail("no icon"))?;
+    let t = gpu.texture(i.side as u32, i.side as u32, windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM, 0)?;
+    unsafe { gpu.ctx.UpdateSubresource(&t.tex, 0, None, i.bits.as_ptr() as _, i.side as u32 * 4, 0) };
+    gpu.shrink(&t);
+    Ok((t, i.color))
 }
-#[allow(non_upper_case_globals)]
-const Common_BGRA: windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT = windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 
 pub const SIDE: f32 = 44.0;
 pub const GAP: f32 = 15.0;

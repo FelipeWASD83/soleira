@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.4.0 (30/12/2026)
+
+A doca.
+
+**Novo**
+- Dois estilos novos, **Doca de vidro** e **Doca fosca**: um painel flutuante no centro, com os programas fixados na sua barra e
+  os abertos. Relógio, bandeja e avisos continuam os do Windows, numa ilha do lado. Na primeira vez, o monitor principal ganha a
+  de vidro e o outro a fosca.
+- Os ícones crescem em onda com o mouse, pulam ao abrir, marcam quem está aberto e mostram a quantidade de avisos. Uma lente
+  desliza até o programa em uso.
+- Clique abre, alterna e minimiza; botão do meio abre outra janela; arrastar muda a ordem; soltar um arquivo num ícone abre com
+  ele. No botão direito: recentes, tarefas do programa, fixar e soltar. Mexer nos fixados da doca não muda os da barra.
+- Parar o mouse num programa mostra as janelas dele ao vivo, com botão de fechar. Muitas janelas viram uma lista com os nomes.
+- Botão do Iniciar e Lixeira, vazia ou cheia. Arrastar um arquivo até ela joga fora, e o menu esvazia.
+- **Outros desenhos para os ícones do Windows**: Iniciar (casinha, foguete, planeta, bússola, estrela, coração, patinha ou
+  pontos), Explorador (pasta, gaveteiro, caixa ou livros) e Lixeira (lata, fogueira ou buraco). No botão direito do próprio
+  ícone, ou em "Ícones da doca" no menu perto do relógio. O do Windows volta quando quiser.
+- Esconder sozinha: a doca vem quando o mouse encosta na borda, junto com a bandeja.
+- Win+número, Win+T e Win+B funcionam com a doca.
+- Com muitos programas ela encolhe, e o que não couber vai para "Mais programas", com os abertos na frente.
+- Altura, distância da borda, cantos, tamanho dos ícones, cor, opacidade, desfoque e refração se ajustam pela linha de comando,
+  com volta ao padrão.
+
+**Mudou**
+- Se o programa morrer, a barra inteira volta sozinha também quando estava recortada para a doca.
+
+**Corrigido**
+- A barra que se esconde dava um soluço ao voltar, enquanto o vidro reabria os olhos.
+- Trocar de estilo deixava a barra sem fundo por um instante.
+- Trocar de estilo ou sair com o Explorer congelado prendia o programa por mais de 15 segundos.
+- Em algumas aberturas a barra demorava a ser vestida, porque a pergunta feita a ela se perdia.
+
 ## 0.3.1 (30/12/2026)
 
 **Corrigido**

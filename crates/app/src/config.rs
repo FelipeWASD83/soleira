@@ -3,6 +3,7 @@
 use crate::style::{Adjust, Style};
 use serde::{Deserialize, Serialize};
 use soleira_glass::monitor::Monitor;
+use soleira_shell::art::{Kind, Looks};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -19,9 +20,47 @@ pub struct Config {
     pub monitors: BTreeMap<String, Look>,
     /// builds of Windows where it already ran for a while without the Explorer falling
     pub proven: Vec<String>,
+    pub dock: Docks,
     /// why it turned itself off, until it is turned on again
     #[serde(skip_serializing_if = "Option::is_none")]
     pub brake: Option<Brake>,
+}
+/// What all the docks share.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Docks {
+    /// the programs that stay; none until they are copied from the bar of Windows, once
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pins: Option<Vec<Pin>>,
+    /// hides itself; without a choice it does what the bar of Windows does
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hide: Option<bool>,
+    /// how the bar of Windows was before that choice, to go back to when the dock leaves
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub was_hiding: Option<bool>,
+    /// drawings of ours in the place of icons of Windows: what it is, and which drawing
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub looks: BTreeMap<String, String>,
+}
+impl Docks {
+    /// The drawings that were picked, of the ones that exist.
+    pub fn looks(&self) -> Looks {
+        Kind::ALL.into_iter().filter_map(|k| Some((k, k.drawings().iter().copied().find(|d| Some(*d) == self.looks.get(k.name()).map(String::as_str))?))).collect()
+    }
+    /// None goes back to the one of Windows.
+    pub fn wear(&mut self, k: Kind, name: Option<&str>) {
+        match name.filter(|n| k.drawings().contains(n)) {
+            Some(n) => self.looks.insert(k.name().into(), n.into()),
+            None => self.looks.remove(k.name()),
+        };
+    }
+}
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Pin {
+    pub id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -56,7 +95,7 @@ pub fn style_named(s: &str) -> Option<Style> {
 
 impl Default for Config {
     fn default() -> Config {
-        Config { lang: "auto".into(), on: true, same: false, monitors: BTreeMap::new(), proven: vec![], brake: None }
+        Config { lang: "auto".into(), on: true, same: false, monitors: BTreeMap::new(), proven: vec![], dock: Docks::default(), brake: None }
     }
 }
 
@@ -89,6 +128,11 @@ impl Config {
             Ok(mut c) => {
                 c.monitors.values_mut().for_each(|l| l.adjust.values_mut().for_each(|a| *a = a.sane()));
                 c.proven.truncate(40);
+                if let Some(p) = &mut c.dock.pins {
+                    let mut seen = std::collections::HashSet::new();
+                    p.retain(|p| !p.id.is_empty() && p.id.len() < 1024 && seen.insert(p.id.clone()));
+                    p.truncate(200);
+                }
                 c
             }
             Err(_) => {
@@ -134,8 +178,8 @@ impl Config {
             let moved: Vec<String> = self.monitors.iter().filter(|(id, l)| l.model != 0 && l.model == m.model && !here.iter().any(|x| x.id == **id)).map(|x| x.0.clone()).collect();
             let look = match &moved[..] {
                 [one] => self.monitors.remove(one).unwrap(),
-                // the first time, the main monitor wears the glass; any other starts discreet
-                _ => Look { style: if m.main && self.monitors.is_empty() { Style::IslandsGlass } else { Style::Frosted }, ..Default::default() },
+                // the first time, the main monitor wears the dock of glass; any other starts discreet
+                _ => Look { style: if m.main && self.monitors.is_empty() { Style::DockGlass } else { Style::Frosted }, ..Default::default() },
             };
             self.monitors.insert(m.id.clone(), look);
         }
@@ -159,13 +203,13 @@ mod test {
         let mut c = Config::default();
         let (a, b) = (monitor("A", 1, true), monitor("B", 2, false));
         let both = [a.clone(), b.clone()];
-        assert_eq!((c.look_of(&a, &both).style, c.look_of(&b, &both).style), (Style::IslandsGlass, Style::Frosted));
+        assert_eq!((c.look_of(&a, &both).style, c.look_of(&b, &both).style), (Style::DockGlass, Style::Frosted));
         c.monitors.get_mut("B").unwrap().style = Style::Color;
         // B alone, now the main one, and A back: nothing is shuffled
         let alone = Monitor { main: true, ..b.clone() };
         assert_eq!(c.look_of(&alone, &[alone.clone()]).style, Style::Color);
         let swapped = [Monitor { main: false, ..a.clone() }, alone.clone()];
-        assert_eq!(c.look_of(&swapped[0], &swapped).style, Style::IslandsGlass);
+        assert_eq!(c.look_of(&swapped[0], &swapped).style, Style::DockGlass);
         // B in another port
         let moved = monitor("B2", 2, false);
         let now = [a.clone(), moved.clone()];
@@ -184,14 +228,14 @@ mod test {
         c.look_of(&a, &both);
         c.look_of(&b, &both);
         c.monitors.get_mut("B").unwrap().style = Style::Transparent;
-        assert_eq!((c.look_of(&a, &both).style, c.look_of(&b, &both).style), (Style::IslandsGlass, Style::Transparent));
+        assert_eq!((c.look_of(&a, &both).style, c.look_of(&b, &both).style), (Style::DockGlass, Style::Transparent));
     }
 
     #[test]
     fn the_same_for_all_can_be_undone() {
         let mut c = Config { same: true, ..Default::default() };
         let both = [monitor("A", 1, true), monitor("B", 2, false)];
-        assert_eq!(c.look_of(&both[1], &both).style, Style::IslandsGlass);
+        assert_eq!(c.look_of(&both[1], &both).style, Style::DockGlass);
         c.same = false;
         assert_eq!(c.look_of(&both[1], &both).style, Style::Frosted);
     }
@@ -210,9 +254,10 @@ mod test {
         std::fs::write(&f, "{ \"on\": tru").unwrap();
         // the copy from before is used, and the broken one is kept
         assert!(!Config::read(&f).same && Config::read(&dir.join("config.broken.json")).monitors.is_empty());
-        std::fs::write(&f, r#"{"lang":"pt","future":1,"monitors":{"A":{"style":"dock-of-the-future","adjust":{"color":{"opacity":99,"color":"red"}}}}}"#).unwrap();
+        std::fs::write(&f, r#"{"lang":"pt","future":1,"dock":{"pins":[{"id":"A"},{"id":""},{"id":"A","file":"x"},{"id":"B"}],"hide":true},"monitors":{"A":{"style":"cube-of-the-future","adjust":{"color":{"opacity":99,"color":"red"}}}}}"#).unwrap();
         let c = Config::read(&f);
         assert_eq!(c.monitors["A"].style, Style::Frosted);
+        assert_eq!(c.dock.pins.as_ref().unwrap().iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["A", "B"]);
         assert_eq!(c.monitors["A"].adjust["color"].opacity, Some(1.0));
         assert_eq!(c.monitors["A"].adjust["color"].color, Some(crate::style::Color::Windows));
         std::fs::remove_dir_all(&dir).unwrap();

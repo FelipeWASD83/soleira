@@ -3,8 +3,8 @@
 Estilos prontos para a barra de tarefas do Windows 11: da transparente a uma doca flutuante de vidro líquido, com a bandeja, o
 relógio e os ícones do próprio Windows.
 
-**Em construção.** Já existe o programa, com sete estilos, um por monitor. Faltam a doca, a janela de ajustes e o instalador. O
-que foi provado e o que falta está em [docs/pesquisa-barra-de-tarefas.md](docs/pesquisa-barra-de-tarefas.md).
+**Em construção.** Já existe o programa, com nove estilos, um por monitor, dois deles docas completas. Faltam a janela de
+ajustes e o instalador. O que foi provado e o que falta está em [docs/pesquisa-barra-de-tarefas.md](docs/pesquisa-barra-de-tarefas.md).
 
 ## Usar
 
@@ -18,8 +18,11 @@ Também dá para mandar pela linha de comando:
 Soleira.exe --style color --monitor 0 --set color=#10182f-#5b2350,opacity=0.9
 ```
 
-Estilos: `transparent`, `frosted`, `color`, `floating-glass`, `floating-frosted`, `islands-glass`, `islands-frosted`. Ajustes:
-`color`, `opacity`, `blur`, `refraction`, `corners`, `height`, `gap` e `default`, que volta ao padrão.
+Estilos: `transparent`, `frosted`, `color`, `floating-glass`, `floating-frosted`, `islands-glass`, `islands-frosted`,
+`dock-glass`, `dock-frosted`. Ajustes: `color`, `opacity`, `blur`, `refraction`, `corners`, `height`, `gap`, `icons` (tamanho dos
+ícones da doca) e `default`, que volta ao padrão.
+
+Os três ícones do Windows na doca trocam de desenho: `Soleira.exe --icon start=house,files=box,trash=can`, e `=windows` devolve.
 
 Feita em Rust, com Direct3D 11. Uma DLL pequena em C++ cuida da única coisa que só dá para fazer dentro do Explorer: deixar o
 fundo da barra transparente, e devolver como estava.

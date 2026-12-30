@@ -338,7 +338,7 @@ dependencies = [
 
 [[package]]
 name = "soleira"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "embed-resource",
  "serde",
@@ -351,7 +351,7 @@ dependencies = [
 
 [[package]]
 name = "soleira-glass"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "bytemuck",
  "windows",
@@ -360,7 +360,7 @@ dependencies = [
 
 [[package]]
 name = "soleira-proof"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "bytemuck",
  "image",
@@ -372,7 +372,7 @@ dependencies = [
 
 [[package]]
 name = "soleira-shell"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "windows",
  "windows-core",

@@ -1,5 +1,10 @@
-//! The taskbar of Windows, seen from outside.
+//! The taskbar of Windows, seen from outside, and the programs on it.
 
+pub mod apps;
+pub mod art;
 pub mod bars;
+pub mod cut;
+pub mod icon;
+pub mod jump;
 pub mod parts;
 pub mod tap;

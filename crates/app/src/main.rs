@@ -3,7 +3,8 @@
 //! With no order it opens, or says where it is when it was already open. Orders:
 //! `--startup` (with Windows), `--resting` (open, with the taskbar of Windows as it is), `--quit`, `--restore` (gives the
 //! taskbar back now, even if the program is stuck) and
-//! `--style <name> [--monitor <number>|all] [--set color=#102030-#304050,opacity=0.8]`.
+//! `--style <name> [--monitor <number>|all] [--set color=#102030-#304050,opacity=0.8]`, and
+//! `--icon start=house,files=box,trash=can` for the drawings of the dock (`=windows` goes back).
 #![windows_subsystem = "windows"]
 
 /// Programs that count frames look for this name and stay out: they would write their numbers over the glass, and so over the
@@ -16,16 +17,23 @@ pub static RTSSHooksCompatibility: u32 = 0;
 mod app;
 mod around;
 mod card;
+mod census;
 mod config;
+mod desk;
+mod dock;
 mod dress;
 mod ears;
 mod effect;
 mod guard;
+mod hand;
+mod ink;
 mod pane;
+mod sheet;
 mod start_menu;
 mod style;
 mod tray;
 mod words;
+mod works;
 
 use config::{Config, style_named};
 use std::io::Write;
@@ -87,8 +95,9 @@ fn quit() {
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
-    // stuck: ending it is as good, because the piece gives the taskbar back by itself
-    let _ = std::process::Command::new("taskkill").args(["/f", "/im", "Soleira.exe"]).spawn();
+    // stuck: ending it is as good, because the piece gives its part back by itself, and the rest is given here
+    let _ = std::process::Command::new("taskkill").args(["/f", "/fi", &format!("PID ne {me}"), "/im", "Soleira.exe"]).status();
+    works::give_back(&mut Config::load());
 }
 
 /// `--style ...`: writes the choice and tells the program that is open.
@@ -115,9 +124,16 @@ fn dress(args: &[String]) {
                 "corners" => a.corners = n,
                 "height" => a.height = n,
                 "gap" => a.gap = n,
+                "icons" => a.icons = n,
                 "default" => *a = Default::default(),
                 _ => {}
             });
+        }
+    }
+    // an unknown drawing, as `windows`, goes back to the icon of Windows
+    for (k, v) in of("--icon").iter().flat_map(|s| s.split(',')).filter_map(|x| x.split_once('=')) {
+        if let Some(k) = soleira_shell::art::Kind::ALL.into_iter().find(|x| x.name() == k) {
+            c.dock.wear(k, Some(v));
         }
     }
     c.save();
@@ -132,7 +148,7 @@ fn main() {
         Some("--guard") => return guard::run(args.get(1).and_then(|a| a.parse().ok()).unwrap_or(0), args.get(2).is_some_and(|a| a == "1")),
         Some("--restore") => return guard::restore(),
         Some("--quit" | "--sair") => return quit(),
-        Some("--style" | "--monitor" | "--set") => return dress(&args),
+        Some("--style" | "--monitor" | "--set" | "--icon") => return dress(&args),
         _ => {}
     }
     // one at a time; the second says hello to the first

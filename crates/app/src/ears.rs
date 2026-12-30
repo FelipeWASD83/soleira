@@ -1,7 +1,11 @@
 //! What Windows tells: nobody here asks again and again. Everything becomes an [`Event`] in one line.
 use crate::tray::Choice;
 use soleira_glass::card::Card;
+use soleira_glass::eye::Eye;
+use soleira_shell::art::Kind;
 use soleira_shell::bars;
+use crate::census::Roster;
+use soleira_shell::jump::Jump;
 use soleira_shell::parts::Parts;
 use soleira_shell::tap::Page;
 use std::cell::{Cell, RefCell};
@@ -39,7 +43,29 @@ pub enum Event {
     Tap(std::result::Result<Page, String>),
     /// a graphics card is ready, or could not be
     Card(LUID, std::result::Result<Card, String>),
+    /// the glass of a bar can see again, or could not: the bar, and which of the times it was asked
+    Eye(isize, u32, std::result::Result<Box<Eye>, String>),
     End,
+    /// a window came to the front, or none did
+    Front(isize),
+    /// a window asks to be looked at
+    Calls(isize),
+    /// a title changed
+    Title,
+    /// the keyboard moved inside a bar
+    Focus,
+    Focused(Option<String>),
+    Roster(Box<Roster>),
+    Jump(String, Jump),
+    /// the Recycle Bin may have changed
+    Trash,
+    /// what one thing of Windows may look like, drawn in a size
+    Gallery(Kind, u32, Vec<(Option<&'static str>, Vec<u8>)>),
+    /// a bar was cut, or could not be
+    Cut(isize, std::result::Result<(), String>),
+    /// whether the bars hide themselves, and whether they did before we asked
+    Hides(bool),
+    WasHiding(bool),
 }
 
 /// For the other threads: says something and wakes the main one.
@@ -63,7 +89,7 @@ thread_local! {
 fn hear(e: Event) {
     HEARD.with_borrow_mut(|h| {
         // one of each kind is enough: they only say that it is time to look
-        if !h.iter().any(|x| std::mem::discriminant(x) == std::mem::discriminant(&e)) || matches!(e, Event::Awake(_)) {
+        if !h.iter().any(|x| std::mem::discriminant(x) == std::mem::discriminant(&e)) || matches!(e, Event::Awake(_) | Event::Front(_) | Event::Calls(_)) {
             h.push(e);
         }
     });
@@ -82,7 +108,11 @@ unsafe extern "system" fn order(_: HWINEVENTHOOK, _: u32, _: HWND, _: i32, _: i3
     hear(Event::Order);
 }
 unsafe extern "system" fn shell(_: HWINEVENTHOOK, event: u32, h: HWND, object: i32, _: i32, _: u32, _: u32) {
-    if object == OBJID_WINDOW.0 && bars::is_bar(h) {
+    if event == EVENT_OBJECT_FOCUS {
+        if bars::is_bar(unsafe { GetAncestor(h, GA_ROOT) }) {
+            hear(Event::Focus);
+        }
+    } else if object == OBJID_WINDOW.0 && bars::is_bar(h) {
         hear(Event::Moved);
     } else if event != EVENT_OBJECT_LOCATIONCHANGE && bars::is_bar(unsafe { GetAncestor(h, GA_ROOT) }) {
         hear(Event::Buttons);
@@ -121,8 +151,14 @@ unsafe extern "system" fn message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) ->
         WM_ENDSESSION if w.0 != 0 => hear(Event::End),
         _ if msg == bars && msg != 0 => hear(Event::Bars),
         _ if msg == windows && msg != 0 => {
-            if matches!(w.0 as u32 & 0x7fff, HSHELL_WINDOWCREATED | HSHELL_WINDOWDESTROYED | HSHELL_WINDOWREPLACED) {
-                hear(Event::Windows);
+            const HIGH: u32 = 0x8000;
+            match w.0 as u32 {
+                HSHELL_WINDOWCREATED | HSHELL_WINDOWDESTROYED | HSHELL_WINDOWREPLACED => hear(Event::Windows),
+                x if x & !HIGH == HSHELL_WINDOWACTIVATED => hear(Event::Front(l.0)),
+                x if x == HSHELL_REDRAW | HIGH => hear(Event::Calls(l.0)),
+                HSHELL_REDRAW => hear(Event::Title),
+                x if matches!(x & !HIGH, HSHELL_WINDOWCREATED | HSHELL_WINDOWDESTROYED | HSHELL_WINDOWREPLACED) => hear(Event::Windows),
+                _ => {}
             }
         }
         _ => return unsafe { DefWindowProcW(hwnd, msg, w, l) },
@@ -150,7 +186,7 @@ impl Ears {
     pub fn listen_to(&mut self, explorer: u32) {
         self.deaf();
         let hook = |a, b| unsafe { SetWinEventHook(a, b, None, Some(shell), explorer, 0, WINEVENT_OUTOFCONTEXT) };
-        self.shell = vec![hook(EVENT_OBJECT_CREATE, EVENT_OBJECT_HIDE), hook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_NAMECHANGE)];
+        self.shell = vec![hook(EVENT_OBJECT_CREATE, EVENT_OBJECT_HIDE), hook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_NAMECHANGE), hook(EVENT_OBJECT_FOCUS, EVENT_OBJECT_FOCUS)];
     }
     pub fn deaf(&mut self) {
         for h in self.shell.drain(..) {

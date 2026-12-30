@@ -87,6 +87,37 @@ transparente); Cor no mesmo caso, com a cor de destaque do Windows: 4,2.
 Não deu para provar ali: mais de um monitor, HDR, barra em outro lado, suspensão, troca de escala (o Sandbox recusa) e reinício de
 verdade do driver.
 
+### A etapa c, a doca, no Windows Sandbox (30/12/2026, build 26100)
+Baterias em `tools/sandbox/`, com mouse e teclado simulados. Ao fechar, a barra voltou com 0 ponto diferente em todas.
+
+| Prova | Resultado |
+|---|---|
+| Abrir 14 vezes seguidas (`births`) | a doca sempre veio, em 1,0 a 1,2 s |
+| Mouse, menus, arrastar, fixar e soltar (`hands`) e teclado (`dock-keys`) | certos |
+| Arquivo na Lixeira, cinco vezes (`bin`); ícones trocados e devolvidos (`icons`) | certos |
+| Programa morto em momentos diferentes (`dead`) | a barra inteira volta sozinha |
+| Barra que se esconde, três voltas (`dock-hide`) | volta igual, com a bandeja cheia; fica enquanto o mouse está nela; sai depois |
+| 40 fixados e 50 janelas (`crowd`), em 2734 e em 982 pixels de largura | encolhe; o resto vai para "Mais programas"; 72 a 75 MB privados |
+| Resolução trocada com a doca ligada (`screen`) | certa nas fotos |
+| Contraste da bandeja, duas docas, dois temas, quatro fundos | pior caso 6,2 |
+| Explorer congelado, trocando de estilo e saindo (`slow`) | não prende mais |
+
+Abrir a captura leva de 36 a 154 ms ali. Feito no laço, era um soluço no começo de cada volta da barra; numa thread, nenhuma
+volta do laço passou de 50 ms ao esconder e voltar.
+
+Trocar de estilo deixava a barra sem fundo por um quadro: a roupa antiga saía antes de a nova chegar à tela. Agora ela sai 20 ms
+depois, e o buraco não apareceu em nenhuma de nove trocas filmadas.
+
+**Sem explicação ainda:** travadas soltas do laço, de 50 a 917 ms, quase todas quando muitas janelas abrem de uma vez ou quando
+a lista de programas chega. Não se repetem quando a mesma bateria roda de novo, e não se sabe se são do programa ou da máquina
+virtual. O diário diz em que passo o tempo foi gasto (`a slow turn`, `the programs took`); conferir na tela real.
+
+Não deu para provar ali: os lados da barra (só por teste unitário), dois monitores, 250 Hz e HDR. No filme a 32 Hz, o painel fica
+um quadro atrás dos ícones quando a doca começa a sair: conferir na tela real.
+
+**Limites:** o selo que um programa comum põe sobre o próprio ícone não é visível de fora (a quantidade de avisos que a barra
+diz, sim). Esconder sozinha é uma opção do Windows e vale para todas as barras.
+
 ### Na tela real, com o vidro corrigido (30/12/2026)
 No PC de verdade (RTX 5070, 3440 × 1440 a 125%, 250 Hz, HDR ligado), tema escuro, sem ninguém tocando. O TranslucentTB estava
 fechado: a transparência veio da DLL da Soleira, na primeira vez dela no Explorer do PC.
@@ -169,6 +200,9 @@ volta do laço acima de 50 ms com a barra em movimento (uma de 58 ms, parada). O
 real, a troca em movimento ainda não foi vista quadro a quadro, só no Sandbox.
 
 ## Descobertas que mudam as próximas etapas
+- **O recorte da barra não aguenta mudar durante o deslize.** O Explorer tira o recorte ao terminar de se esconder, e quem recorta
+  enquanto ela volta deixa a bandeja sem ícones. Recortar só com ela parada, e manter uma linha em cada borda.
+- A DLL fica no Explorer até ele reiniciar. O instalador precisa pôr cada versão num arquivo de nome diferente.
 - **Só janela visível entra na lista de exclusão.** Escondida, o Windows aceita e ignora. Depois de aceita, sobrevive a esconder
   e mostrar de novo. Explorer reiniciado tem barra nova: a lista precisa ser entregue outra vez.
 - Mesmo fora da captura, desenhar o vidro faz o Windows avisar que a tela mudou. O `Echo`, em `eye.rs`, separa esse aviso.

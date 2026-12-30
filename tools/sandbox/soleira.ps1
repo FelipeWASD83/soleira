@@ -6,7 +6,10 @@ Add-Type -Namespace N -Name P -MemberDefinition @'
 [DllImport("ntdll.dll")] public static extern int NtResumeProcess(IntPtr h);
 [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, IntPtr x);
 [DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint a, uint b, IntPtr c, uint d);
+[DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, IntPtr e);
 [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+[DllImport("user32.dll")] public static extern IntPtr GetShellWindow();
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, string l, uint f, uint t, out IntPtr r);
 '@
 function Shell { Get-Process explorer -ErrorAction SilentlyContinue | Sort-Object StartTime | Select-Object -First 1 }
@@ -41,5 +44,8 @@ $k = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'; $build = "$((Get-Item
 New-Item -ItemType Directory -Force "$env:USERPROFILE\.soleira" | Out-Null
 [IO.File]::WriteAllText("$env:USERPROFILE\.soleira\config.json", "{`"on`": true, `"proven`": [`"$build`"]}")
 [void][N.P]::SystemParametersInfo(0x1043, 0, [IntPtr]1, 3)   # the Sandbox comes with the animations of Windows off
+# a battery may have left the keyboard on the bar, and its outline would be in the photo
+(New-Object -ComObject Shell.Application).MinimizeAll(); [void][N.P]::SetForegroundWindow([N.P]::GetShellWindow())
+[void][N.P]::SetCursorPos(200, 600); Start-Sleep -Milliseconds 300; [N.P]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); [N.P]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero)
 # the bar may still be waking from the battery before: only two equal photos in a row are a reference
 for ($i = 0; $i -lt 8; $i++) { Start-Sleep 1; Shot 'before'; Start-Sleep 1; Shot 'original'; if ([int](Same 'before' 'original') -eq 0) { break } }

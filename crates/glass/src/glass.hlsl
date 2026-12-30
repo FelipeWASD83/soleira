@@ -141,6 +141,17 @@ float along(float2 p) {
     }
     return sum / weight;
 }
+// How much of the bend a place gets: a thin piece beside a thick one has a rim of its own size, and keeps a calm middle.
+float slim(float2 p) {
+    float sum = 0.0, weight = 0.0;
+    int n = (int)res.w;
+    [loop] for (int i = 0; i < n; i++) {
+        float w = exp(-max(rounded(p, boxes[i], shape[i].x, shape[i].y), 0.0) / (3.0 * res.z)) + 1e-5;
+        sum += min(0.72 * min(boxes[i].z, boxes[i].w) / a.x, 1.0) * w;
+        weight += w;
+    }
+    return clamp(sum / weight, 0.2, 1.0);
+}
 float bell(float x) { return exp(-x * x); }
 
 // Dark glass. A dark place gains light by multiplying, so black stays black and what shines there shines more. A bright
@@ -177,13 +188,14 @@ float3 body(float2 p) {
     float3 nn = normal(p);
     float2 n = nn.xy;
     float inside = max(-d, 0.0);
-    float t = saturate(inside / a.x);
+    float thin = slim(p), bevel = a.x * thin;
+    float t = saturate(inside / bevel);
     float plain = smoothstep(0.0, 1.0, t);
     float4 wide = cubic(p / res.xy, 5.0);
     // a quiet wallpaper stays sharp enough to be seen; text and windows melt into colour
     float busy = smoothstep(0.05, 0.24, sqrt(max(wide.a - lum(wide.rgb) * lum(wide.rgb), 0.0)));
     float level = lerp(min(a.z, 1.9), a.z, busy) * lerp(0.12, 1.0, smoothstep(0.15, 1.0, t));
-    float2 bend = snell(n, t) * a.y * nn.z;
+    float2 bend = snell(n, t) * a.y * thin * nn.z;
     float3 k;
     if (length(bend) < 0.6 * px) k = back(p + bend, level);
     else {
@@ -210,7 +222,7 @@ float3 body(float2 p) {
     float a1 = pow(max(facing_it, 0.0), 1.7) * lamp, a2 = pow(max(-facing_it, 0.0), 2.1) * back_lamp;
 
     // roundness: light gathers under the lit edge, a shade behind the other one
-    float deep = exp(-inside / (0.42 * a.x));
+    float deep = exp(-inside / (0.42 * bevel));
     float round_ = lerp(0.20, 0.06, desk.w);
     k += (a1 * round_ + a2 * round_ * 0.55) * deep * (1.0 - k) * (1.0 - 0.75 * smoothstep(0.30, 0.80, lum(wide.rgb)));
     k *= 1.0 - (0.03 + 0.20 * (0.5 - 0.5 * facing_it)) * exp(-pow((inside - 2.6 * px) / (2.6 * px), 2.0)) * (1.0 - 0.72 * desk.w);

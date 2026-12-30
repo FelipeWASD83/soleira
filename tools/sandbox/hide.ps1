@@ -4,7 +4,7 @@ Add-Type -Namespace N -Name B -MemberDefinition '[StructLayout(LayoutKind.Sequen
 function Hide($on) { $d = New-Object N.B+D; $d.size = [Runtime.InteropServices.Marshal]::SizeOf($d); $d.p = [IntPtr]$on; [void][N.B]::SHAppBarMessage(10, [ref]$d) }
 [void][N.P]::SetCursorPos(600, 300)
 Open; Start-Sleep 3
-foreach ($s in 'islands-glass', 'floating-frosted') {
+foreach ($s in $(if ($args) { $args } else { 'islands-glass', 'floating-frosted' })) {
     Order '--style', $s; Start-Sleep 1
     Hide 1; Start-Sleep 3; Shot "hide-$s-0-hidden"
     $w = Start-Process $exe -ArgumentList 'film', "$out\film-$(if ($s -eq 'islands-glass') { 8 } else { 9 })-$s.png", 'frames=80', 'every=33', 'tall=76' -PassThru -WindowStyle Hidden

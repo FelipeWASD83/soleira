@@ -5,10 +5,21 @@ use windows::Win32::System::Com::*;
 use windows::Win32::UI::Accessibility::*;
 use windows::core::*;
 
+/// A question is lost now and then, when the bar is being changed as it comes, and by itself Windows waits 20 s for it.
+fn eyes() -> Result<IUIAutomation2> {
+    unsafe {
+        let ui: IUIAutomation2 = CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)?;
+        ui.SetConnectionTimeout(WAIT)?;
+        ui.SetTransactionTimeout(WAIT)?;
+        Ok(ui)
+    }
+}
+const WAIT: u32 = 900;
+
 /// Class and place of each part of a taskbar.
 pub fn buttons(bar: HWND) -> Result<Vec<(String, RECT)>> {
     unsafe {
-        let ui: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)?;
+        let ui = eyes()?;
         let ask = ui.CreateCacheRequest()?;
         ask.AddProperty(UIA_ClassNamePropertyId)?;
         ask.AddProperty(UIA_BoundingRectanglePropertyId)?;
@@ -25,11 +36,51 @@ pub fn buttons(bar: HWND) -> Result<Vec<(String, RECT)>> {
 /// The programs on the taskbar, in its order: the name Windows knows each one by (AppUserModelID).
 pub fn apps(bar: HWND) -> Result<Vec<String>> {
     unsafe {
-        let ui: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)?;
+        let ui = eyes()?;
         let ask = ui.CreateCacheRequest()?;
         ask.AddProperty(UIA_AutomationIdPropertyId)?;
         let all = ui.ElementFromHandle(bar)?.FindAllBuildCache(TreeScope_Descendants, &ui.CreateTrueCondition()?, &ask)?;
         Ok((0..all.Length()?).filter_map(|i| Some(String::from_utf16_lossy(&all.GetElement(i).ok()?.CachedAutomationId().ok()?))).filter_map(|s| Some(s.strip_prefix("Appid: ")?.to_string())).collect())
+    }
+}
+
+/// A program on the taskbar and the number that is on its button, if there is one.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Button {
+    pub id: String,
+    pub count: Option<u32>,
+}
+/// Like [`apps`], with what each button says to who does not see it.
+pub fn said(bar: HWND) -> Result<Vec<Button>> {
+    unsafe {
+        let ui = eyes()?;
+        let ask = ui.CreateCacheRequest()?;
+        for p in [UIA_AutomationIdPropertyId, UIA_HelpTextPropertyId, UIA_ItemStatusPropertyId] {
+            ask.AddProperty(p)?;
+        }
+        let all = ui.ElementFromHandle(bar)?.FindAllBuildCache(TreeScope_Descendants, &ui.CreateTrueCondition()?, &ask)?;
+        Ok((0..all.Length()?)
+            .filter_map(|i| {
+                let e = all.GetElement(i).ok()?;
+                let id = String::from_utf16_lossy(&e.CachedAutomationId().ok()?).strip_prefix("Appid: ")?.to_string();
+                let texts = [e.CachedHelpText(), e.CachedItemStatus()].map(|t| t.map(|t| String::from_utf16_lossy(&t)).unwrap_or_default());
+                Some(Button { id, count: texts.iter().find_map(|t| number(t)) })
+            })
+            .collect())
+    }
+}
+/// The words change with the language of Windows, the digits do not.
+fn number(text: &str) -> Option<u32> {
+    let from = text.find(|c: char| c.is_ascii_digit())?;
+    let digits: String = text[from..].chars().take_while(char::is_ascii_digit).collect();
+    digits.parse().ok().filter(|n| *n > 0)
+}
+/// The program whose button has the keyboard, on the taskbar.
+pub fn focused() -> Option<String> {
+    unsafe {
+        let ui = eyes().ok()?;
+        let e = ui.GetFocusedElement().ok()?;
+        String::from_utf16_lossy(&e.CurrentAutomationId().ok()?).strip_prefix("Appid: ").map(String::from).or_else(|| (String::from_utf16_lossy(&e.CurrentAutomationId().ok()?) == "StartButton").then(|| ":start".into()))
     }
 }
 
@@ -104,6 +155,11 @@ impl Parts {
         if upright { (r.top, r.bottom) = (middle - half, middle + half) } else { (r.left, r.right) = (middle - half, middle + half) }
         to
     }
+    /// The window of a bar that comes back is already in its place while what is in it still slides, half of it missing.
+    fn home(&self, bar: &RECT) -> bool {
+        let slack = 4;
+        self.programs.iter().chain(&self.tray).all(|r| r.top >= bar.top - slack && r.bottom <= bar.bottom + slack && r.left >= bar.left - slack && r.right <= bar.right + slack)
+    }
     /// None when the bar is hidden or on the move: Windows says nonsense about its buttons then.
     pub fn read(bar: HWND, monitor: &RECT, apart: i32) -> Option<Parts> {
         let at = crate::bars::rect(bar).filter(|r| !crate::bars::away(r, monitor))?;
@@ -113,7 +169,7 @@ impl Parts {
         }
         let home = |r: RECT| RECT { left: r.left - at.left, top: r.top - at.top, right: r.right - at.left, bottom: r.bottom - at.top };
         let list: Vec<_> = list.into_iter().map(|(c, r)| (c, home(r))).collect();
-        Some(Parts::from(&list, &home(at), apart))
+        Some(Parts::from(&list, &home(at), apart)).filter(|p| p.home(&home(at)))
     }
 }
 
@@ -140,6 +196,13 @@ mod test {
         assert_eq!(p.programs, [r(1527, 1693), r(5, 200)]);
         assert_eq!(p.tray, Some(r(3123, 3440)));
         assert_eq!(Parts::from(&[], &bar, 60), Parts::default());
+    }
+
+    #[test]
+    fn a_bar_that_still_slides_inside_its_window_is_not_believed() {
+        let bar = RECT { left: 0, top: 0, right: 2734, bottom: 60 };
+        let p = |t| Parts { programs: vec![RECT { left: 1116, top: t, right: 1618, bottom: t + 60 }], tray: Some(RECT { left: 2451, top: t, right: 2733, bottom: t + 60 }) };
+        assert!(p(0).home(&bar) && !p(58).home(&bar));
     }
 
     #[test]

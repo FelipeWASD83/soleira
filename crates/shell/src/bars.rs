@@ -117,10 +117,38 @@ fn over(place: &RECT, until: Option<HWND>, mut each: impl FnMut(HWND, &RECT) -> 
     false
 }
 
-/// Something above the bar hides it whole: a game or a film in full screen.
+/// Start, search and the panels of the corner use a window of the size of the screen, almost all of it empty.
+fn of_the_shell(h: HWND) -> bool {
+    let file = crate::apps::file_of(crate::apps::process_of(h.0 as isize)).unwrap_or_default().to_lowercase();
+    ["startmenuexperiencehost.exe", "searchhost.exe", "searchapp.exe", "shellexperiencehost.exe", "shellhost.exe"].iter().any(|n| file.ends_with(n))
+}
+
+/// The window above the bar that hides it whole: a game or a film in full screen, never one of ours.
+fn hider(bar: HWND) -> Option<HWND> {
+    let b = rect(bar)?;
+    let mut who = None;
+    over(&b, Some(bar), |h, r| {
+        let all = r.left <= b.left && r.top <= b.top && r.right >= b.right && r.bottom >= b.bottom;
+        let all = all && crate::apps::process_of(h.0 as isize) != std::process::id() && !of_the_shell(h);
+        who = all.then_some(h);
+        all
+    });
+    // while Start is open the bar is above everything and is not even in the list: nothing covers it then
+    who.filter(|h| under(*h, bar))
+}
+/// Going down from a window, the other one comes.
+fn under(from: HWND, what: HWND) -> bool {
+    std::iter::successors(Some(from), |h| unsafe { GetWindow(*h, GW_HWNDNEXT) }.ok()).any(|h| h == what)
+}
+/// Who does it, for the diary.
+pub fn cover(bar: HWND) -> String {
+    let Some(h) = hider(bar) else { return "nobody".into() };
+    let mut name = [0u16; 64];
+    let n = unsafe { GetClassNameW(h, &mut name) } as usize;
+    format!("{} of {}", String::from_utf16_lossy(&name[..n]), crate::apps::file_of(crate::apps::process_of(h.0 as isize)).unwrap_or_default().rsplit('\\').next().unwrap_or_default())
+}
 pub fn covered(bar: HWND) -> bool {
-    let Some(b) = rect(bar) else { return true };
-    over(&b, Some(bar), |_, r| r.left <= b.left && r.top <= b.top && r.right >= b.right && r.bottom >= b.bottom)
+    rect(bar).is_none() || hider(bar).is_some()
 }
 
 /// A window near the bar forbids captures (a film, a password manager): the glass would see black there.

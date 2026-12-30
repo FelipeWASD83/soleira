@@ -9,9 +9,9 @@ inglês; tela em português e inglês; documentação e commits em português.
 
 ## Onde está
 
-Etapas a (provas) e b (os sete estilos da barra, um por monitor, com freio e volta) prontas; versão 0.3.1. A b passou em todas
-as baterias do Windows Sandbox. Na tela real, a 0.3.0 mostrou defeitos, corrigidos na 0.3.1, que passou no
-passeio (`tools/tour.py`) nos dois monitores. Falta o aval dele. Faltam: c (doca), d (situações e cor que acompanha), e (janela, meus estilos,
+Etapas a (provas), b (os sete estilos da barra, um por monitor, com freio e volta) e c (as duas docas, com os ícones do Windows
+trocáveis) feitas; versão 0.4.0. A b tem o aval dele. A c passou em todas as baterias do Windows Sandbox e **ainda não rodou na tela
+real**: falta o passeio (`tools/tour-dock.py`) e o aval dele. Faltam: d (situações e cor que acompanha), e (janela, meus estilos,
 atalhos, instalador), f (Desktop Glow). **Cada etapa só começa com o aval dele.** Falta também refazer o custo com
 `tools/cost.py`, com a placa livre. Resultados e números em `docs/pesquisa-barra-de-tarefas.md`: ler antes de mudar qualquer
 decisão daqui.
@@ -19,10 +19,10 @@ decisão daqui.
 ## Regras que não se quebram
 
 - Só `tap/` entra no Explorer. Vidro e doca ficam no processo da Soleira.
-- `tap/` só muda opacidade, guarda o valor de antes e devolve. **Nunca `Visibility`**: já causou laço de quedas nesta build.
+- `tap/` só muda opacidade, guarda o valor de antes e devolve, e repõe a forma da barra quando o programa morreu com ela recortada. **Nunca `Visibility`**: já causou laço de quedas nesta build.
 - Teste que pode derrubar o Explorer roda só no Sandbox (`tools/sandbox.ps1`). A DLL só entra no Explorer do PC na versão que
   passou lá, e nunca com o TranslucentTB ligado.
-- Na tela real, só pelo `tools/tour.py` (os estilos) e `tools/prove.py` (as provas): eles esperam 5 minutos sem ninguém e param no primeiro toque (com a pessoa
+- Na tela real, só pelo `tools/tour.py` (os estilos), `tools/tour-dock.py` (as docas) e `tools/prove.py` (as provas): eles esperam 5 minutos sem ninguém e param no primeiro toque (com a pessoa
   avisada e liberando, `--idle 10`).
 - Nunca fechar o TranslucentTB nem outro programa da pessoa.
 - Não copiar código do TranslucentTB nem do Windhawk (GPL-3.0). Estudar pode.
@@ -34,10 +34,14 @@ decisão daqui.
   captura o monitor sem a barra e sem o vidro, `surface.rs` é a janela, `monitor.rs`, `gpu.rs` e `spring.rs` vieram da Orla e
   do liquid-glass-rust. Os shaders são compilados no `build.rs`.
 - `crates/shell`: a barra vista de fora. `bars.rs` acha as barras e o que as cobre, `parts.rs` lê os botões pela acessibilidade,
-  `tap.rs` conversa com a DLL.
+  `tap.rs` conversa com a DLL, `cut.rs` recorta a barra até sobrar a bandeja (e anota na janela dela o que havia antes),
+  `apps.rs` diz que programa é cada janela, `jump.rs` lê recentes e tarefas, `icon.rs` tira os ícones, `art.rs` desenha os nossos.
 - `crates/app`: o programa, `Soleira.exe`. `app.rs` é o laço, `ears.rs` ouve o Windows, `dress.rs` é uma barra vestida (molas,
   peças, vidro), `pane.rs` as camadas do compositor (o fosco não usa placa nossa), `style.rs` os estilos em números, `guard.rs` o
   vigia, o freio e o atalho, `start_menu.rs` a volta pelo Menu Iniciar, `config.rs` o `~/.soleira/config.json`.
+  A doca: `dock.rs` é o desenho e as molas, `desk.rs` liga tudo (janelas, painéis, recorte, esconder), `hand.rs` é o mouse e o
+  arrastar, `sheet.rs` os painéis (nome, janelas ao vivo, menu, desenhos), `census.rs` conta programas e ícones numa thread,
+  `works.rs` faz fora do laço o que pode esperar pelo Explorer, `ink.rs` escreve o texto.
 - `crates/proof`: as provas. `veil.rs` é o vidro na tela real, `dock.rs` o desenho da doca, `region.rs` corta a barra e devolve,
   `shot.rs` tira foto e filma como outro programa, `wall` põe um fundo conhecido atrás da barra e `same` compara fotos.
 - `tap/`: a DLL. `order.h` é a conversa (repetida em `crates/shell/src/tap.rs`); `test/host.cpp` é o Explorer de mentira.
@@ -55,7 +59,8 @@ decisão daqui.
 - DLL: `tools\build-tap.cmd test`, depois `sh tools/test-tap.sh target/release/soleira-proof.exe`.
 - Baterias do programa: `tools\sandbox.ps1 -Battery open` e depois, uma por vez, `OUT=open sh tools/in-sandbox.sh
   @tools/sandbox/X.ps1` com `falls`, `slow`, `brake`, `life`, `hide`, `card`, `screen` (com `resize-sandbox.ps1` do lado de fora) e
-  `look`/`swap` para fotos. **Mexeu no programa? Todas de novo antes da tela real.**
+  `look`/`swap` para fotos (os dois pedem os estilos por argumento; sem eles não provam nada). Da doca (`dock.ps1` é a biblioteca delas): `births` (abre 14 vezes), `dock-keys`, `dock-hide`, `dock-look`, `hands` (mouse, menus e
+  arrastar), `icons`, `bin`, `crowd` (40 fixados e 50 janelas; numa tela estreita, `resize-sandbox.ps1 800 922 60`) e `dead`. **Mexeu no programa? Todas de novo antes da tela real.**
 - `SOLEIRA_LOG=arquivo` escreve um diário; `SOLEIRA_HOME=pasta` usa outra configuração.
 - `prove.py`, `tour.py` e `cost.py` usam as cópias em `build\`: copiar depois de compilar.
 
@@ -79,6 +84,18 @@ decisão daqui.
 - O Sandbox vem com as animações do Windows desligadas, e aí o programa salta em vez de animar, como deve.
 - **Nunca criar placa nem usar shader pela primeira vez no laço que move a barra.** O driver compila no primeiro uso: 4,1 s no
   vídeo integrado do PC dele, uma vez por nome de executável. É o `Order::make` de `glass/src/card.rs`, numa thread. O diário
-  escreve `a slow turn` quando uma volta do laço passa de 50 ms. Abrir a captura leva isso, então o vidro só nasce com a barra parada (`App::glass`). Para ver a primeira vez de novo, copiar o `.exe` com outro nome.
+  escreve `a slow turn` quando uma volta do laço passa de 50 ms. Abrir a captura também é numa thread (`eye::Order`), e enquanto isso o vidro usa a última imagem (`memory` em `dress.rs`); o vidro só nasce com a barra parada (`App::glass`). Para ver a primeira vez de novo, copiar o `.exe` com outro nome.
+- A roupa antiga de uma barra só sai 20 ms depois da nova (`Later::Shed`): tirar na hora deixa um quadro sem fundo.
 - `RTSSHooksCompatibility` exportado no `.exe` (e no `soleira-proof`) é o que mantém o RivaTuner fora da barra.
+- **A DLL não sai do Explorer do PC até ele reiniciar.** Versão nova dela roda de outra pasta (`tour-dock.py` usa
+  `build\run-<versão>`); o instalador da etapa e precisa contar com isso.
+- **A pergunta de acessibilidade feita durante a injeção se perde**, e o laço ficava esperando: `ask_bar` pergunta depois que a
+  peça respondeu.
+- Barra que se esconde: ao terminar de se esconder o Explorer tira o nosso recorte, e recortar enquanto ela volta deixa a bandeja
+  vazia. `cut_again` recorta só com ela parada. Os botões também mentem durante o deslize (`Parts::home`). Se o mouse saiu dela pela
+  doca, ela não se esconde sozinha: `nudge`. As duas linhas do recorte, em cima e embaixo, são as que a fazem voltar.
+- Com o Iniciar aberto a barra some da lista de janelas de cima para baixo: ver `hider` em `bars.rs`.
+- Fechar uma captura com o Explorer congelado prende quem fecha: por isso é numa thread (`Drop` do `Eye`).
+- Programa que só tem ícone pequeno vem do Windows com uma moldura em volta: `lost` em `icon.rs` pega o pequeno de verdade.
+- Arquivo restaurado com `mv` guarda a data antiga, e o cargo não recompila: `touch`.
 - A DLL vale para todas as barras de uma vez: não existe "original do Windows" só num monitor.

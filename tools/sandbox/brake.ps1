@@ -17,4 +17,4 @@ Open; Start-Sleep 4; Dressed 'm-new-windows'
 Fall; Start-Sleep 6; Say 'a Windows nobody checked: one fall is enough' (-not (Config).on) "brake $((Config).brake)"
 Original 'n-after-one-fall-on-new-windows'
 Quit; Prove @($build); Say 'one Explorer' (@(Get-Process explorer).Count -ge 1) "$(@(Get-Process explorer).Count)"
-Get-Content $env:SOLEIRA_LOG -Encoding utf8 | Select-String 'explorer|could not|refused|good false'
+Get-Content $env:SOLEIRA_LOG -Encoding utf8 | Select-String 'explorer \d|could not|refused|good false'

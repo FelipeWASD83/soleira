@@ -21,9 +21,11 @@ pub struct Picture {
     pub pieces: [Option<[f32; 4]>; MOST],
     /// how much of each piece is not inside another one
     pub free: [f32; MOST],
-    pub radius: f32,
+    pub radius: [f32; MOST],
     pub levels: Levels,
     pub glass: f32,
+    /// box, corners and strength of the plate under the program in front, where there is no glass to make a drop
+    pub plate: ([f32; 4], f32, f32),
 }
 
 struct Plate {
@@ -49,6 +51,9 @@ pub struct Pane {
     plates: Vec<Plate>,
     stops: [CompositionColorGradientStop; 2],
     glass: SpriteVisual,
+    plate: (ShapeVisual, CompositionRoundedRectangleGeometry),
+    /// what lies on the pieces: icons, words
+    pub over: ContainerVisual,
     shown: Option<Picture>,
 }
 
@@ -72,8 +77,8 @@ fn color(c: [f32; 3], a: f32) -> Color {
 }
 
 impl Pane {
-    /// Hidden. `upright`: the colors of a blend go down, not to the right.
-    pub fn new(comp: &Compositor, area: RECT, scale: f32, light: bool, upright: bool) -> Result<Pane> {
+    /// Hidden. `upright`: the colors of a blend go down, not to the right. `most`: how many pieces it may have.
+    pub fn new(comp: &Compositor, area: RECT, scale: f32, light: bool, upright: bool, most: usize) -> Result<Pane> {
         static ONCE: std::sync::Once = std::sync::Once::new();
         let me: HINSTANCE = unsafe { GetModuleHandleW(None)? }.into();
         let class = w!("SoleiraPane");
@@ -82,14 +87,14 @@ impl Pane {
         });
         let (w, h) = (area.right - area.left, area.bottom - area.top);
         let hwnd = unsafe { CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, class, w!("Soleira"), WS_POPUP, area.left, area.top, w, h, None, None, Some(me), None)? };
-        let made = Pane::fill(comp, hwnd, area, scale, light, upright);
+        let made = Pane::fill(comp, hwnd, area, scale, light, upright, most);
         if made.is_err() {
             let _ = unsafe { DestroyWindow(hwnd) };
         }
         made
     }
 
-    fn fill(comp: &Compositor, hwnd: HWND, area: RECT, k: f32, light: bool, upright: bool) -> Result<Pane> {
+    fn fill(comp: &Compositor, hwnd: HWND, area: RECT, k: f32, light: bool, upright: bool, most: usize) -> Result<Pane> {
         let (w, h) = ((area.right - area.left) as f32, (area.bottom - area.top) as f32);
         let on = TRUE;
         unsafe { DwmSetWindowAttribute(hwnd, DWMWA_USE_HOSTBACKDROPBRUSH, &on as *const _ as _, 4)? };
@@ -124,7 +129,7 @@ impl Pane {
         let bodies = comp.CreateContainerVisual()?;
         let lines = comp.CreateContainerVisual()?;
         let mut plates = vec![];
-        for _ in 0..MOST {
+        for _ in 0..most {
             let shape = || comp.CreateRoundedRectangleGeometry();
             let shapes = [shape()?, shape()?, shape()?];
             let full = |s: &SpriteVisual| s.SetSize(v2(w, h));
@@ -204,10 +209,21 @@ impl Pane {
         let glass = comp.CreateSpriteVisual()?;
         glass.SetSize(v2(w, h))?;
         glass.SetIsVisible(false)?;
-        for v in [halos.cast::<Visual>()?, shadows.cast()?, bodies.cast()?, lines.cast()?, glass.cast()?] {
+        let plate = comp.CreateShapeVisual()?;
+        plate.SetSize(v2(w, h))?;
+        plate.SetIsVisible(false)?;
+        let place = comp.CreateRoundedRectangleGeometry()?;
+        let fill = comp.CreateSpriteShapeWithGeometry(&place)?;
+        fill.SetFillBrush(&comp.CreateColorBrushWithColor(if light { color([1.0; 3], 0.62) } else { color([1.0; 3], 0.13) })?)?;
+        fill.SetStrokeThickness(k.max(1.0).floor())?;
+        fill.SetStrokeBrush(&comp.CreateColorBrushWithColor(if light { color([0.0; 3], 0.07) } else { color([1.0; 3], 0.12) })?)?;
+        plate.Shapes()?.Append(&fill)?;
+        let over = comp.CreateContainerVisual()?;
+        over.SetSize(v2(w, h))?;
+        for v in [halos.cast::<Visual>()?, shadows.cast()?, bodies.cast()?, lines.cast()?, plate.cast()?, glass.cast()?, over.cast()?] {
             root.Children()?.InsertAtTop(&v)?;
         }
-        Ok(Pane { hwnd, area, scale: k, comp: comp.clone(), _target: target, root, plates, stops, glass, shown: None })
+        Ok(Pane { hwnd, area, scale: k, comp: comp.clone(), _target: target, root, plates, stops, glass, plate: (plate, place), over, shown: None })
     }
 
     /// Lays the frames of the glass over the frosted layers.
@@ -232,7 +248,7 @@ impl Pane {
         let l = &p.levels;
         // the frost stays whole until the glass covers it all: two half layers would let the desktop through
         let under = p.glass < 0.999;
-        for ((plate, at), free) in self.plates.iter().zip(&p.pieces).zip(p.free) {
+        for (((plate, at), free), radius) in self.plates.iter().zip(&p.pieces).zip(p.free).zip(p.radius) {
             let Some(r) = at else {
                 plate.body.SetIsVisible(false)?;
                 plate.line.SetIsVisible(false)?;
@@ -245,7 +261,7 @@ impl Pane {
                 // the line is drawn on both sides of its path
                 let e = if i == 2 { half } else { 0.0 };
                 let size = [(r[2] - r[0] - 2.0 * e).max(0.0), (r[3] - r[1] - 2.0 * e).max(0.0)];
-                let round = (p.radius - e).clamp(0.0, size[0].min(size[1]) / 2.0);
+                let round = (radius - e).clamp(0.0, size[0].min(size[1]) / 2.0);
                 s.SetOffset(v2(r[0] + e, r[1] + e))?;
                 s.SetSize(v2(size[0], size[1]))?;
                 s.SetCornerRadius(v2(round, round))?;
@@ -264,6 +280,16 @@ impl Pane {
             layer(&plate.soft.cast()?, l.soft * free * 0.69)?;
             // the glass brings a shadow of its own
             layer(&plate.shadow.cast()?, l.shadow * free * (1.0 - p.glass))?;
+        }
+        let (at, round, much) = p.plate;
+        let much = much * (1.0 - p.glass);
+        self.plate.0.SetIsVisible(much > 0.004)?;
+        if much > 0.004 {
+            let e = self.scale.max(1.0).floor() / 2.0;
+            self.plate.0.SetOpacity(much.min(1.0))?;
+            self.plate.1.SetOffset(v2(at[0] + e, at[1] + e))?;
+            self.plate.1.SetSize(v2((at[2] - at[0] - 2.0 * e).max(0.0), (at[3] - at[1] - 2.0 * e).max(0.0)))?;
+            self.plate.1.SetCornerRadius(v2((round - e).max(0.0), (round - e).max(0.0)))?;
         }
         self.stops[0].SetColor(color(l.from, 1.0))?;
         self.stops[1].SetColor(color(l.to, 1.0))?;
@@ -290,6 +316,13 @@ impl Pane {
         let _ = surface::behind(self.hwnd, bar);
         let _ = unsafe { ShowWindow(self.hwnd, SW_SHOWNOACTIVATE) };
         let _ = surface::behind(self.hwnd, bar);
+    }
+    /// On the screen, over everything.
+    pub fn raise(&self) {
+        let _ = unsafe { SetWindowPos(self.hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW | SWP_NOOWNERZORDER) };
+    }
+    pub fn hide(&self) {
+        let _ = unsafe { ShowWindow(self.hwnd, SW_HIDE) };
     }
     pub fn size(&self) -> SizeInt32 {
         SizeInt32 { Width: self.area.right - self.area.left, Height: self.area.bottom - self.area.top }

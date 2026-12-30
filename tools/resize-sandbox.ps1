@@ -1,3 +1,4 @@
+param([int]$Wide = 1500, [int]$Tall = 900, [int]$Seconds = 9)
 # Changes the size of the window of the Sandbox and puts it back: the resolution inside follows it. Never takes the focus.
 $out = (Resolve-Path "$PSScriptRoot\..\build\sandbox\open").Path
 Add-Type -Namespace H -Name W -MemberDefinition @'
@@ -13,5 +14,5 @@ $h = $p.MainWindowHandle; $r = New-Object H.W+R; [void][H.W]::GetWindowRect($h, 
 if ([H.W]::IsIconic($h) -or [H.W]::IsZoomed($h)) { return }
 for ($i = 0; $i -lt 200 -and -not (Test-Path "$out\resize.go"); $i++) { Start-Sleep -Milliseconds 200 }
 Remove-Item "$out\resize.go" -ErrorAction SilentlyContinue
-[void][H.W]::SetWindowPos($h, [IntPtr]::Zero, $r.l, $r.t, 1500, 900, 0x14); Start-Sleep 9
+[void][H.W]::SetWindowPos($h, [IntPtr]::Zero, $r.l, $r.t, $Wide, $Tall, 0x14); Start-Sleep $Seconds
 [void][H.W]::SetWindowPos($h, [IntPtr]::Zero, $r.l, $r.t, $r.r - $r.l, $r.b - $r.t, 0x14)

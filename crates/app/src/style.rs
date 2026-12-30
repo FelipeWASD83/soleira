@@ -14,14 +14,20 @@ pub enum Style {
     FloatingFrosted,
     IslandsGlass,
     IslandsFrosted,
+    DockGlass,
+    DockFrosted,
 }
 impl Style {
-    pub const ALL: [Style; 7] = [Style::Transparent, Style::Frosted, Style::Color, Style::FloatingGlass, Style::FloatingFrosted, Style::IslandsGlass, Style::IslandsFrosted];
+    pub const ALL: [Style; 9] = [Style::DockGlass, Style::DockFrosted, Style::Transparent, Style::Frosted, Style::Color, Style::FloatingGlass, Style::FloatingFrosted, Style::IslandsGlass, Style::IslandsFrosted];
     pub fn glass(self) -> bool {
-        matches!(self, Style::FloatingGlass | Style::IslandsGlass)
+        matches!(self, Style::FloatingGlass | Style::IslandsGlass | Style::DockGlass)
+    }
+    /// The programs leave the bar of Windows and float. Until that is done, and if it cannot be, a dock looks like islands.
+    pub fn dock(self) -> bool {
+        matches!(self, Style::DockGlass | Style::DockFrosted)
     }
     pub fn islands(self) -> bool {
-        matches!(self, Style::IslandsGlass | Style::IslandsFrosted)
+        self.dock() || matches!(self, Style::IslandsGlass | Style::IslandsFrosted)
     }
     pub fn loose(self) -> bool {
         self.islands() || matches!(self, Style::FloatingGlass | Style::FloatingFrosted)
@@ -48,6 +54,9 @@ pub struct Adjust {
     /// distance from the ends of the monitor
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gap: Option<f32>,
+    /// side of the icons of a dock
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icons: Option<f32>,
 }
 impl Adjust {
     /// A file is only data: whatever is out of the limits, or is not a number, becomes something that works.
@@ -59,8 +68,9 @@ impl Adjust {
             blur: fit(self.blur, 0.0, 30.0),
             refraction: fit(self.refraction, 0.0, 2.0),
             corners: fit(self.corners, 0.0, 40.0),
-            height: fit(self.height, 34.0, 60.0),
+            height: fit(self.height, 34.0, 110.0),
             gap: fit(self.gap, 0.0, 200.0),
+            icons: fit(self.icons, 32.0, 64.0),
         }
     }
     pub fn untouched(&self) -> bool {
@@ -163,6 +173,8 @@ pub struct Room {
     pub side: Side,
     pub programs: Vec<[f32; 4]>,
     pub tray: Option<[f32; 4]>,
+    /// where the programs are when they left the bar
+    pub dock: Option<[f32; 4]>,
 }
 
 /// Where a bar should be going.
@@ -217,7 +229,7 @@ fn islands(room: &Room, along: [f32; 2], across: [f32; 2], gap: f32) -> [Option<
         let a = split(*r, up).0;
         [(a[0] - PAD).max(first), (a[1] + PAD).min(last)]
     };
-    let mut blocks: Vec<(usize, [f32; 2])> = room.programs.iter().take(MOST - 1).enumerate().map(|(i, r)| (if i == 0 { PROGRAMS } else { i + 1 }, span(r))).collect();
+    let mut blocks: Vec<(usize, [f32; 2])> = room.programs.iter().take(MOST - 1).enumerate().skip(room.dock.is_some() as usize).map(|(i, r)| (if i == 0 { PROGRAMS } else { i + 1 }, span(r))).collect();
     if let Some(t) = &room.tray {
         // the clock lives at the end of the bar, and its island goes until there
         blocks.push((TRAY, [span(t)[0], last]));
@@ -237,6 +249,9 @@ fn islands(room: &Room, along: [f32; 2], across: [f32; 2], gap: f32) -> [Option<
     for (slot, a) in blocks {
         out[slot] = Some(whole(a, across, up));
     }
+    if room.dock.is_some() {
+        out[PROGRAMS] = room.dock;
+    }
     out
 }
 
@@ -249,6 +264,8 @@ pub fn plan(style: Style, adjust: &Adjust, around: &Around, room: &Room) -> Plan
     // the transparent style has pieces too: nobody sees them, and what holds the text up is around them
     let bare = style == Style::Transparent && adjust.color.is_none();
     if style.loose() || bare {
+        // in a dock these numbers are about the dock, and the tray beside it is a plain island
+        let adjust = if style.dock() { &Adjust::default() } else { adjust };
         let inset = ((thick - adjust.height.unwrap_or(thick - 6.0)) / 2.0).clamp(1.0, thick * 0.2);
         let across = [across[0] + inset, across[1] - inset];
         let gap = adjust.gap.unwrap_or(5.0).min((along[1] - along[0]) * 0.2);
@@ -322,7 +339,7 @@ mod test {
 
     const DARK: Around = Around { light: false, accent: [0.0, 0.47, 0.83], solid: false };
     fn room() -> Room {
-        Room { bar: [0.0, 40.0, 2752.0, 88.0], side: Side::Bottom, programs: vec![[1221.0, 40.0, 1530.0, 88.0]], tray: Some([2498.0, 40.0, 2752.0, 88.0]) }
+        Room { bar: [0.0, 40.0, 2752.0, 88.0], side: Side::Bottom, programs: vec![[1221.0, 40.0, 1530.0, 88.0]], tray: Some([2498.0, 40.0, 2752.0, 88.0]), dock: None }
     }
 
     #[test]
@@ -344,6 +361,19 @@ mod test {
     }
 
     #[test]
+    fn a_dock_leaves_the_tray_and_the_weather_where_they_are() {
+        let mut r = room();
+        r.programs.push([4.0, 40.0, 160.0, 88.0]);
+        assert_eq!(plan(Style::DockGlass, &Adjust::default(), &DARK, &r), plan(Style::IslandsGlass, &Adjust::default(), &DARK, &r));
+        let at = [1100.0, 10.0, 1650.0, 82.0];
+        r.dock = Some(at);
+        // even when the buttons of Windows, that nobody sees now, reach the tray
+        r.programs[0][2] = 2490.0;
+        let p = plan(Style::DockGlass, &Adjust { height: Some(90.0), ..Default::default() }, &DARK, &r);
+        assert_eq!(p.pieces, [Some(at), Some([2489.0, 43.0, 2747.0, 85.0]), Some([5.0, 43.0, 169.0, 85.0]), None]);
+    }
+
+    #[test]
     fn without_the_parts_islands_are_one_block() {
         let r = Room { programs: vec![], tray: None, ..room() };
         assert_eq!(plan(Style::IslandsGlass, &Adjust::default(), &DARK, &r).pieces, plan(Style::FloatingGlass, &Adjust::default(), &DARK, &r).pieces);
@@ -351,7 +381,7 @@ mod test {
 
     #[test]
     fn an_upright_bar_works_the_same() {
-        let r = Room { bar: [40.0, 0.0, 120.0, 1920.0], side: Side::Right, programs: vec![[40.0, 700.0, 120.0, 1100.0]], tray: Some([40.0, 1800.0, 120.0, 1920.0]) };
+        let r = Room { bar: [40.0, 0.0, 120.0, 1920.0], side: Side::Right, programs: vec![[40.0, 700.0, 120.0, 1100.0]], tray: Some([40.0, 1800.0, 120.0, 1920.0]), dock: None };
         let p = plan(Style::IslandsGlass, &Adjust::default(), &DARK, &r);
         assert_eq!(p.pieces[PROGRAMS], Some([43.0, 691.0, 117.0, 1109.0]));
         assert_eq!(p.pieces[TRAY], Some([43.0, 1791.0, 117.0, 1915.0]));

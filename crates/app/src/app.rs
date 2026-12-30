@@ -2,6 +2,7 @@
 use crate::around;
 use crate::card;
 use crate::config::{Brake, Config, name_of};
+use crate::desk::Desk;
 use crate::dress::Dress;
 use crate::ears::{Ears, Event};
 use crate::guard;
@@ -12,7 +13,9 @@ use soleira_glass::card::Card;
 use soleira_glass::gpu::lost;
 use soleira_glass::monitor::{self, Monitor};
 use soleira_shell::bars;
-use soleira_shell::parts::Parts;
+use crate::works::Job;
+use soleira_shell::jump::Jump;
+use soleira_shell::parts::{self, Parts};
 use soleira_shell::tap::{BARE, SCAN, Tap};
 use std::time::{Duration, Instant};
 use windows::Foundation::TypedEventHandler;
@@ -21,6 +24,7 @@ use windows::System::DispatcherQueueController;
 use windows::UI::Composition::Compositor;
 use windows::Win32::Foundation::*;
 use windows::Win32::System::Com::*;
+use windows::Win32::System::Ole::OleInitialize;
 use windows::Win32::System::Threading::*;
 use windows::Win32::System::WinRT::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -45,16 +49,37 @@ const LOSE: PCWSTR = w!("Local\\Soleira.Lose");
 
 /// Between two readings of the buttons, in milliseconds. It grows while nothing changes: some titles never rest.
 const LULL: u64 = 180;
+/// The diary tells of what takes longer than this.
+const SLOW: Duration = Duration::from_millis(50);
 
 /// Things to look at soon, but not at once: Windows changes many things together and says each one.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Later {
+pub enum Later {
     Refresh,
     Buttons,
     Order,
     Tap,
     Proven,
     Glass,
+    Census,
+    /// what the pointer rests on: its name, its windows; and closing them
+    Tip,
+    Peek,
+    Fold,
+    /// the dock may go with its bar
+    Away,
+    /// the menu does not wait for more
+    Menu,
+    /// what is held over a program brings it to the front
+    Spring,
+    /// what was let go outside has faded
+    Float,
+    /// where the keyboard is on the bar
+    Focus,
+    /// the shape of the bars, after one came back
+    Again,
+    /// the dresses that were taken off go away
+    Shed,
 }
 
 /// The piece inside the Explorer.
@@ -67,10 +92,11 @@ enum Piece {
 }
 
 pub struct App {
-    config: Config,
-    lang: Lang,
-    ears: Ears,
-    comp: Compositor,
+    pub config: Config,
+    pub lang: Lang,
+    pub ears: Ears,
+    pub comp: Compositor,
+    pub desk: Desk,
     _queue: DispatcherQueueController,
     tray: Tray,
     tap: Tap,
@@ -79,16 +105,17 @@ pub struct App {
     strange: u32,
     explorer: Option<(u32, HANDLE)>,
     guard: Option<std::process::Child>,
-    dresses: Vec<Dress>,
+    pub dresses: Vec<Dress>,
+    leaving: Vec<Dress>,
     monitors: Vec<Monitor>,
     colors: Vec<DisplayInformation>,
     cards: Vec<Card>,
     /// the ones that a thread is making ready
     coming: Vec<LUID>,
-    around: Around,
-    calm: bool,
+    pub around: Around,
+    pub calm: bool,
     awake: bool,
-    later: Vec<(Later, Instant)>,
+    pub later: Vec<(Later, Instant)>,
     /// readings of the bars that did not come back yet, when the last ones left, and how long to wait for the next
     reading: usize,
     read: Instant,
@@ -105,17 +132,20 @@ fn log(what: &str) {
 impl App {
     pub fn new(config: Config) -> Result<App> {
         unsafe {
-            CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
+            // files can be dropped on the dock, and that needs more than COM
+            OleInitialize(None)?;
             let queue = CreateDispatcherQueueController(DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_NONE })?;
             let ears = Ears::new()?;
             let lang = Lang::of(&config.lang);
             let mouth = ears.mouth.clone();
-            let tray = Tray::new(Facts { lang, on: config.on, same: config.same, key: true, seats: vec![] }, move |c| mouth.say(Event::Pick(c)));
+            let tray = Tray::new(Facts { lang, on: config.on, same: config.same, key: true, dock: false, seats: vec![] }, move |c| mouth.say(Event::Pick(c)));
+            let comp = Compositor::new()?;
             Ok(App {
                 lang,
                 config,
+                desk: Desk::new(&comp, ears.mouth.clone()),
                 ears,
-                comp: Compositor::new()?,
+                comp,
                 _queue: queue,
                 tray,
                 tap: Tap::new()?,
@@ -124,6 +154,7 @@ impl App {
                 explorer: None,
                 guard: None,
                 dresses: vec![],
+                leaving: vec![],
                 monitors: vec![],
                 colors: vec![],
                 cards: vec![],
@@ -182,6 +213,7 @@ impl App {
     }
     /// The bar of Windows comes back, and only then what was behind it goes away.
     fn undress(&mut self) {
+        self.give_back();
         if self.piece != Piece::Out {
             let turn = self.tap.ask(0);
             let back = self.tap.answer(turn, Duration::from_millis(1500));
@@ -198,11 +230,11 @@ impl App {
 
     // ------------------------------------------------------------------------------------- what there is to wear
 
-    fn after(&mut self, what: Later, ms: u64) {
+    pub fn after(&mut self, what: Later, ms: u64) {
         let at = Instant::now() + Duration::from_millis(ms);
         match self.later.iter_mut().find(|x| x.0 == what) {
             // the glass is asked for as soon as the first one can have it; the others wait for the noise to end
-            Some(x) if matches!(what, Later::Glass | Later::Buttons) => x.1 = x.1.min(at),
+            Some(x) if matches!(what, Later::Glass | Later::Buttons | Later::Census) => x.1 = x.1.min(at),
             Some(x) => x.1 = at,
             None => self.later.push((what, at)),
         }
@@ -241,7 +273,7 @@ impl App {
             let (style, adjust) = (look.style, look.adjusted());
             let known = old.iter().position(|d| d.bar.hwnd == bar.hwnd);
             let mut dress = match known {
-                Some(i) if old[i].fits(&bar, &m, &self.around) => {
+                Some(i) if old[i].fits(&bar, &m, &self.around, style) => {
                     let mut d = old.swap_remove(i);
                     if d.bar.rect != bar.rect {
                         d.follow(bar.rect);
@@ -256,8 +288,12 @@ impl App {
                         if let Some(i) = known {
                             // the parts are still right, or nearly: better than one block for an instant
                             if m.scale == old[i].monitor.scale && bar.rect == old[i].bar.rect {
-                                d.know(old[i].parts.clone());
-                                d.land();
+                                if style.dock() == old[i].style.dock() {
+                                    d.know(old[i].parts.clone());
+                                    d.land();
+                                } else {
+                                    d.inherit(&old[i]);
+                                }
                             }
                         }
                         d
@@ -275,8 +311,19 @@ impl App {
             }
             self.dresses.push(dress);
         }
-        // only now, with the new ones on the screen
-        drop(old);
+        self.desk.works.ask(Job::Look);
+        // a new dress over a bar that is still cut
+        for d in &mut self.dresses {
+            if d.style.dock() && self.desk.is_cut(d.bar.hwnd.0 as isize) {
+                d.trim(true);
+            }
+        }
+        self.serve();
+        // what is new is on the screen only with the next frame of Windows: gone before that, for an instant there was nothing
+        if !old.is_empty() {
+            self.leaving.append(&mut old);
+            self.after(Later::Shed, 20);
+        }
         self.config.save();
         if self.dresses.is_empty() {
             self.after(Later::Refresh, 500);
@@ -284,7 +331,7 @@ impl App {
         if fresh || self.piece == Piece::Out {
             self.ask_piece();
         }
-        self.ask_parts();
+        self.ask_bar();
         self.after(Later::Order, 0);
         self.tell();
     }
@@ -316,6 +363,7 @@ impl App {
             let _ = unsafe { CloseHandle(h) };
             self.ears.deaf();
             self.dresses.clear();
+            self.desk.forget_bars();
         }
         self.piece = Piece::Out;
     }
@@ -348,6 +396,7 @@ impl App {
         // each bar has two backgrounds; one that was not found would be half a style
         let good = matches!(&answer, Ok(p) if p.bare as usize >= self.dresses.len().max(1) && p.bare == p.found);
         log(&format!("the piece: {answer:?}, good {good}"));
+        self.after(Later::Buttons, 0);
         if good {
             self.piece = Piece::In;
             self.strange = 0;
@@ -357,6 +406,7 @@ impl App {
                     d.aim();
                 }
             }
+            self.serve();
             return self.after(Later::Glass, 0);
         }
         self.piece = if answer.is_ok() { Piece::In } else { Piece::Out };
@@ -375,10 +425,29 @@ impl App {
         let next = self.read + Duration::from_millis(self.lull);
         self.after(Later::Buttons, (next.saturating_duration_since(Instant::now()).as_millis() as u64).max(16));
     }
+    /// What the bar has. A question that arrives while the piece goes into the Explorer is lost, and Windows takes half a
+    /// minute to notice: one waits for the other.
+    fn ask_bar(&mut self) {
+        let apart = !matches!(self.piece, Piece::Asked(t) if t.elapsed() < Duration::from_millis(1200));
+        self.ask_census(apart);
+        if apart {
+            self.ask_parts();
+        } else {
+            self.after(Later::Buttons, 300);
+        }
+    }
+    /// A dress that does not know yet what its bar has.
+    fn blind(&self, d: &Dress) -> bool {
+        d.parts == Parts::default() && !bars::away(&d.bar.rect, &d.monitor.rect)
+    }
     fn ask_parts(&mut self) {
         // a frozen Explorer keeps the ones that left; there is no use in sending more
-        if self.reading > 0 && self.read.elapsed() < Duration::from_secs(15) {
+        let blind = self.dresses.iter().any(|d| self.blind(d));
+        if self.reading > 0 && self.read.elapsed() < Duration::from_secs(if blind { 2 } else { 15 }) {
             return self.after(Later::Buttons, 100);
+        }
+        if blind {
+            self.after(Later::Buttons, 2000);
         }
         (self.reading, self.read) = (self.dresses.len(), Instant::now());
         for d in &self.dresses {
@@ -394,22 +463,25 @@ impl App {
     /// What is over what: the glass goes back behind its bar, and sleeps when a game covers it.
     fn order(&mut self) {
         let awake = self.awake;
-        let mut broken = None;
+        let mut turned = None;
         for d in &mut self.dresses {
             d.keep_place();
-            let covered = !awake || bars::away(&d.bar.rect, &d.monitor.rect) || bars::covered(d.bar.hwnd);
+            let covered = !awake || d.gone() || bars::covered(d.bar.hwnd);
             let secret = d.style.glass() && !covered && bars::secret_near(&d.place());
             if covered != d.covered {
+                turned = Some(d.gone());
                 log(&format!("{}: {}", d.monitor.name, if covered { "covered, asleep" } else { "awake" }));
+                if covered && crate::noisy() {
+                    log(&format!("over it: {}, gone {}, awake {awake}", bars::cover(d.bar.hwnd), d.gone()));
+                }
             }
             let gpu = self.cards.iter().map(|c| &c.gpu).find(|g| g.luid == d.monitor.luid);
-            if let Err(e) = d.attend(gpu, covered, secret) {
-                broken = Some(e);
-                d.break_glass();
-            }
+            d.attend(gpu, covered, secret, &self.ears.mouth);
         }
-        if let Some(e) = broken {
-            log(&format!("the glass did not wake: {e}"));
+        match turned {
+            Some(true) => self.cut_again(),
+            Some(false) if self.desk.hides => self.after(Later::Again, 900),
+            _ => {}
         }
         self.after(Later::Glass, 0);
     }
@@ -433,7 +505,7 @@ impl App {
                 if !still {
                     continue;
                 }
-                if let Err(e) = d.glaze(gpu) {
+                if let Err(e) = d.glaze(gpu, &self.ears.mouth) {
                     log(&format!("no glass on {}: {e}", d.monitor.name));
                     d.break_glass();
                 }
@@ -464,7 +536,7 @@ impl App {
         if !key {
             let _ = unsafe { SetEvent(self.signals[3]) };
         }
-        self.tray.know(Facts { lang: self.lang, on: self.config.on, same: self.config.same, key, seats: seats.into_iter().map(|s| s.1).collect() });
+        self.tray.know(Facts { lang: self.lang, on: self.config.on, same: self.config.same, key, dock: self.dresses.iter().any(Dress::docked), seats: seats.into_iter().map(|s| s.1).collect() });
     }
     /// True to go on.
     fn choose(&mut self, c: Choice) -> bool {
@@ -477,6 +549,12 @@ impl App {
             Choice::Quit => return false,
             Choice::On(true) => {
                 self.start(true);
+                return true;
+            }
+            Choice::Look(k) => {
+                if let Some(bar) = self.dresses.iter().filter(|d| d.docked()).max_by_key(|d| d.monitor.main).map(|d| d.bar.hwnd.0 as isize) {
+                    self.ask_looks(bar, k);
+                }
                 return true;
             }
             Choice::On(false) => self.config.on = false,
@@ -509,12 +587,14 @@ impl App {
                 self.after(Later::Order, 0);
             }
             Event::Windows => {
+                self.after(Later::Census, 30);
                 self.lull = LULL;
                 self.look_soon();
             }
             Event::Buttons => self.look_soon(),
             Event::Order => {
                 self.dresses.iter().for_each(Dress::keep_place);
+                self.focus_left();
                 if !self.later.iter().any(|x| x.0 == Later::Order) {
                     self.after(Later::Order, 60);
                 }
@@ -525,7 +605,7 @@ impl App {
                 for d in &mut self.dresses {
                     match now.iter().find(|b| b.hwnd == d.bar.hwnd) {
                         Some(b) if b.rect == d.bar.rect => {}
-                        Some(b) if d.fits(b, &d.monitor, &self.around) && b.monitor == d.bar.monitor => {
+                        Some(b) if d.fits(b, &d.monitor, &self.around, d.style) && b.monitor == d.bar.monitor => {
                             d.follow(b.rect);
                             self.later.retain(|x| x.0 != Later::Order);
                             // coming back it wakes at once; going away it waits for the end
@@ -537,23 +617,36 @@ impl App {
                 }
                 if other {
                     self.after(Later::Refresh, 80);
+                } else {
+                    self.settle();
                 }
             }
             Event::Parts(bar, p) => {
                 self.reading = self.reading.saturating_sub(1);
                 self.lull = (self.lull * 3 / 2).min(1500);
+                // the bar did not know yet what it has inside, or was still sliding, and it may not tell us when it stops
+                let here = self.dresses.iter().find(|d| d.bar.hwnd.0 as isize == bar && !bars::away(&d.bar.rect, &d.monitor.rect));
+                if here.is_some_and(|d| p.is_none() || d.parts == Parts::default() && p == Some(Parts::default())) {
+                    log("the bar did not say what it has: once more");
+                    self.look_soon();
+                }
                 if let Some(d) = self.dresses.iter_mut().find(|d| d.bar.hwnd.0 as isize == bar)
                     && let Some(p) = p
                 {
                     let first = d.parts == Parts::default();
                     let text = format!("{}: {p:?}", d.monitor.name);
+                    let mut changed = false;
                     if d.notice(p) {
                         log(&text);
+                        changed = true;
                         // the buttons slide to their places: look again until they stop
                         self.lull = LULL;
                     }
                     if first && !d.bare {
                         d.land();
+                    }
+                    if changed {
+                        self.serve();
                     }
                     if self.lull == LULL {
                         self.look_soon();
@@ -561,6 +654,25 @@ impl App {
                 }
             }
             Event::Tap(a) => self.piece_answered(a),
+            Event::Roster(r) => self.census(*r),
+            Event::Cut(bar, done) => self.was_cut(bar, done),
+            Event::Hides(h) => {
+                self.desk.hides = h;
+                self.desk.nudge = h;
+                self.after(Later::Again, 1000);
+            }
+            Event::WasHiding(w) => self.was_hiding(w),
+            Event::Front(h) => self.fronted(h),
+            Event::Calls(h) => self.called(h),
+            Event::Title => self.after(Later::Census, 250),
+            Event::Trash => self.after(Later::Census, 100),
+            Event::Focus => self.after(Later::Focus, 15),
+            Event::Focused(id) => {
+                self.focused(id);
+                self.focus_left();
+            }
+            Event::Gallery(k, side, list) => self.gallery(k, side, list),
+            Event::Jump(id, j) => self.jumped(Some(id), j),
             Event::Card(luid, made) => {
                 self.coming.retain(|l| *l != luid);
                 match made {
@@ -569,6 +681,15 @@ impl App {
                 }
                 self.after(Later::Glass, 0);
             }
+            Event::Eye(bar, turn, eye) => {
+                if let Some(d) = self.dresses.iter_mut().find(|d| d.bar.hwnd.0 as isize == bar)
+                    && let Err(e) = d.sees(turn, eye)
+                {
+                    log(&format!("no glass on {}: {e}", d.monitor.name));
+                    d.break_glass();
+                    self.after(Later::Glass, 0);
+                }
+            }
         }
         true
     }
@@ -576,9 +697,41 @@ impl App {
     fn due(&mut self) {
         let now = Instant::now();
         while let Some(i) = self.later.iter().position(|x| x.1 <= now) {
-            match self.later.swap_remove(i).0 {
+            let (what, from) = (self.later.swap_remove(i).0, Instant::now());
+            match what {
                 Later::Refresh => self.refresh(),
-                Later::Buttons => self.ask_parts(),
+                Later::Buttons => self.ask_bar(),
+                Later::Census => self.ask_census(false),
+                Later::Tip => self.hovered(false),
+                Later::Peek => self.hovered(true),
+                Later::Fold => self.fold_later(),
+                Later::Away => self.let_go(),
+                Later::Menu => self.jumped(None, Jump::default()),
+                Later::Spring => self.spring(),
+                Later::Float => self.drop_float(),
+                Later::Focus => {
+                    if self.dresses.iter().any(Dress::docked) && bars::is_bar(unsafe { GetForegroundWindow() }) {
+                        let mouth = self.ears.mouth.clone();
+                        std::thread::spawn(move || unsafe {
+                            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+                            mouth.say(Event::Focused(parts::focused()));
+                            CoUninitialize();
+                        });
+                        // from one button to the next the bar says nothing to us: ask while the keyboard is on it
+                        self.after(Later::Focus, 140);
+                    } else {
+                        self.focused(None);
+                    }
+                }
+                Later::Shed => self.leaving.clear(),
+                Later::Again => {
+                    self.cut_again();
+                    self.nudge();
+                    // a bar may give up hiding halfway, and says nothing: while it can hide and is here, look now and then
+                    if self.desk.hides && self.dresses.iter().any(|d| d.docked() && !d.covered) {
+                        self.after(Later::Again, 1000);
+                    }
+                }
                 Later::Order => self.order(),
                 Later::Tap => self.ask_piece(),
                 Later::Glass => self.glass(),
@@ -589,6 +742,9 @@ impl App {
                     }
                 }
             }
+            if from.elapsed() > SLOW {
+                log(&format!("{what:?} took {} ms", from.elapsed().as_millis()));
+            }
         }
     }
 
@@ -597,7 +753,7 @@ impl App {
         let mut ticking = false;
         let mut told = Instant::now();
         loop {
-            let moving = self.dresses.iter().any(|d| d.moving() && !d.covered);
+            let moving = self.dresses.iter().any(|d| d.moving() && !d.covered) || self.desk.sheet_moving();
             if moving && !ticking {
                 last = Instant::now();
             }
@@ -643,27 +799,48 @@ impl App {
                 }
             }
             for e in self.ears.all() {
+                let (kind, from) = (std::mem::discriminant(&e), Instant::now());
                 if !self.hear(e) {
                     return;
                 }
+                if from.elapsed() > SLOW {
+                    log(&format!("the event {kind:?} took {} ms", from.elapsed().as_millis()));
+                }
             }
+            let heard = turn.elapsed();
+            self.touches();
+            let touched = turn.elapsed();
             self.due();
+            let done = turn.elapsed();
 
             let dt = last.elapsed().as_secs_f32();
             if ticking && dt > 0.0005 {
                 last = Instant::now();
                 for d in &mut self.dresses {
-                    if let Err(e) = d.step(dt.min(0.05), self.calm) {
+                    if let Err(e) = d.step(dt.min(0.05), self.calm, &mut self.desk.shop) {
                         log(&format!("the compositor refused: {e}"));
                     }
                 }
+                self.desk.step(dt.min(0.05), self.calm);
                 if !self.dresses.iter().any(|d| d.moving() && !d.covered) {
                     self.after(Later::Glass, 0);
+                    if crate::noisy() {
+                        for d in self.dresses.iter().filter(|d| d.docked()) {
+                            if let Some(x) = d.dock.as_ref().filter(|x| x.asleep()) {
+                                let a = d.place();
+                                log(&format!("seats from {},{}: {}", a.left, a.top, x.seats()));
+                            }
+                        }
+                    }
+                    if self.dresses.iter().any(|d| d.gone() != d.covered) {
+                        self.after(Later::Order, 0);
+                    }
                 }
             }
             self.draw();
-            if turn.elapsed() > Duration::from_millis(50) {
-                log(&format!("a slow turn{}: {} ms", if moving { " while moving" } else { "" }, turn.elapsed().as_millis()));
+            if turn.elapsed() > SLOW {
+                let of = [heard, touched - heard, done - touched, turn.elapsed() - done].map(|d| d.as_millis());
+                log(&format!("a slow turn{}: {} ms, {of:?} hearing, touching, doing, drawing", if moving { " while moving" } else { "" }, turn.elapsed().as_millis()));
             }
             if crate::noisy() && told.elapsed() > Duration::from_secs(5) {
                 told = Instant::now();

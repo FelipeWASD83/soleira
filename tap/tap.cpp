@@ -31,7 +31,7 @@ using namespace soleira;
 
 // {6D7E2B54-0C3A-4B0E-9C41-5A1E5F0B7A21}
 static constexpr CLSID ME = {0x6d7e2b54, 0x0c3a, 0x4b0e, {0x9c, 0x41, 0x5a, 0x1e, 0x5f, 0x0b, 0x7a, 0x21}};
-static constexpr uint32_t VERSION = 1;
+static constexpr uint32_t VERSION = 2;
 
 #ifdef SOLEIRA_TEST
 static constexpr wchar_t PARENT[] = L"Windows.UI.Xaml.Controls.ContentControl"; // the stand-in has no taskbar classes
@@ -162,6 +162,26 @@ static void all(bool bare) {
         }
 }
 
+// A bar that was cut down to its tray gets its whole shape back. Only when the program died: alive, it does this itself.
+// The note says what the bar had before; the same names are in crates/shell/src/cut.rs.
+static void whole() {
+    EnumWindows([](HWND h, LPARAM) -> BOOL {
+        DWORD pid = 0;
+        wchar_t name[32] = {};
+        GetWindowThreadProcessId(h, &pid);
+        if (pid != GetCurrentProcessId() || !GetClassNameW(h, name, 32)) return TRUE;
+        if (wcscmp(name, L"Shell_TrayWnd") != 0 && wcscmp(name, L"Shell_SecondaryTrayWnd") != 0) return TRUE;
+        auto note = (INT_PTR)GetPropW(h, L"Soleira.Region");
+        if (!note) return TRUE;
+        RECT r{};
+        GetWindowRect(h, &r);
+        HRGN all = note == 2 ? CreateRectRgn(0, 0, r.right - r.left, r.bottom - r.top) : nullptr;
+        if (!SetWindowRgn(h, all, true) && all) DeleteObject(all);
+        RemovePropW(h, L"Soleira.Region");
+        return TRUE;
+    }, 0);
+}
+
 static std::timed_mutex chair;
 
 static void serve(winrt::com_ptr<IXamlDiagnostics> tools, Page* mine) noexcept try {
@@ -198,6 +218,7 @@ static void serve(winrt::com_ptr<IXamlDiagnostics> tools, Page* mine) noexcept t
     }
     wanted = false;
     all(false);
+    whole();
     page->alive = 0;
     SetEvent(done.get());
 } catch (...) {

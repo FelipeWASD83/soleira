@@ -1,5 +1,6 @@
 //! What the person reads, in Portuguese and in English.
 use crate::style::Style;
+use soleira_shell::art::Kind;
 use windows::Win32::Globalization::GetUserDefaultUILanguage;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -29,6 +30,38 @@ impl Lang {
             Style::FloatingFrosted => self.of_two("Flutuante fosco", "Floating frosted"),
             Style::IslandsGlass => self.of_two("Ilhas de vidro", "Glass islands"),
             Style::IslandsFrosted => self.of_two("Ilhas foscas", "Frosted islands"),
+            Style::DockGlass => self.of_two("Doca de vidro", "Glass dock"),
+            Style::DockFrosted => self.of_two("Doca fosca", "Frosted dock"),
+        }
+    }
+    /// The drawings that take the place of the icons of Windows.
+    pub fn look(self, name: Option<&str>) -> &'static str {
+        let (pt, en) = match name {
+            None => ("Do Windows", "From Windows"),
+            Some("house") => ("Casinha", "House"),
+            Some("rocket") => ("Foguete", "Rocket"),
+            Some("planet") => ("Planeta", "Planet"),
+            Some("compass") => ("Bússola", "Compass"),
+            Some("star") => ("Estrela", "Star"),
+            Some("heart") => ("Coração", "Heart"),
+            Some("paw") => ("Patinha", "Paw"),
+            Some("dots") => ("Bolinhas", "Dots"),
+            Some("folder") => ("Pasta azul", "Blue folder"),
+            Some("drawers") => ("Gaveteiro", "Drawers"),
+            Some("box") => ("Caixa", "Box"),
+            Some("books") => ("Livros", "Books"),
+            Some("can") => ("Lata", "Can"),
+            Some("campfire") => ("Fogueira", "Campfire"),
+            Some("hole") => ("Buraco negro", "Black hole"),
+            Some(_) => ("", ""),
+        };
+        self.of_two(pt, en)
+    }
+    pub fn look_of(self, k: Kind) -> &'static str {
+        match k {
+            Kind::Start => self.of_two("Ícone do Iniciar", "Start icon"),
+            Kind::Files => self.of_two("Ícone do Explorador", "File Explorer icon"),
+            Kind::Trash => self.of_two("Ícone da Lixeira", "Recycle Bin icon"),
         }
     }
     pub fn color(self, i: usize) -> &'static str {
@@ -60,6 +93,21 @@ words! {
     strange_more: "Deixei a barra original como estava, sem meio estilo aplicado.", "I left the original taskbar as it was, with no half style on it.";
     already: "A Soleira já está aberta", "Soleira is already open";
     already_more: "Os estilos ficam no ícone dela, perto do relógio.", "The styles are in its icon, near the clock.";
+    start: "Iniciar", "Start";
+    trash: "Lixeira", "Recycle Bin";
+    more: "Mais programas", "More programs";
+    recent: "Recentes", "Recent";
+    tasks: "Tarefas", "Tasks";
+    new_window: "Nova janela", "New window";
+    pin: "Fixar na doca", "Pin to the dock";
+    unpin: "Soltar da doca", "Unpin from the dock";
+    close: "Fechar janela", "Close window";
+    close_all: "Fechar todas as janelas", "Close all windows";
+    open: "Abrir", "Open";
+    empty_trash: "Esvaziar a Lixeira", "Empty the Recycle Bin";
+    change_icon: "Trocar o ícone", "Change the icon";
+    icons: "Ícones da doca", "Dock icons";
+    hide_itself: "Esconder sozinha", "Hide by itself";
     other_title: "O TranslucentTB está vestindo a barra", "TranslucentTB is dressing the taskbar";
     other_text: "Dois programas na mesma barra brigam. A Soleira não fecha nem remove o outro: a escolha é sua.", "Two programs on the same taskbar fight. Soleira does not close or remove the other one: the choice is yours.";
     other_again: "Fechei o TranslucentTB, vestir com a Soleira", "I closed TranslucentTB, dress it with Soleira";

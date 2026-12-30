@@ -2,6 +2,7 @@
 //! the program is stuck. Ending the program is enough: its windows go with it, and the piece in the Explorer undoes what
 //! it did when it sees that its owner is gone.
 use crate::config::{Brake, Config};
+use crate::works;
 use soleira_shell::bars;
 use std::collections::VecDeque;
 use std::os::windows::process::CommandExt;
@@ -84,6 +85,7 @@ pub fn restore() {
     others.retain(|p| *p != me);
     others.into_iter().for_each(end);
     launch(&["--resting"]);
+    works::give_back(&mut c);
 }
 
 /// `--guard <process> <careful>`
@@ -97,6 +99,7 @@ pub fn run(main: u32, careful: bool) {
         c.brake = why;
         c.save();
         launch(&["--resting"]);
+        works::give_back(&mut c);
     };
     let key = unsafe { RegisterHotKey(None, 1, MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT, VK_B.0 as u32) };
     if key.is_err()
@@ -112,7 +115,8 @@ pub fn run(main: u32, careful: bool) {
         let handles: Vec<HANDLE> = [Some(program), explorer].into_iter().flatten().collect();
         let woke = unsafe { MsgWaitForMultipleObjects(Some(&handles), false, if explorer.is_some() { INFINITE } else { 500 }, QS_ALLINPUT) };
         if woke == WAIT_OBJECT_0 {
-            return;
+            // whatever way it ended, nothing of the bar stays cut
+            return works::give_back(&mut Config::load());
         }
         if woke.0 == WAIT_OBJECT_0.0 + 1 && explorer.is_some() {
             let _ = unsafe { CloseHandle(explorer.take().unwrap()) };

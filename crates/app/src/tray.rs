@@ -2,6 +2,7 @@
 //! glass must go on.
 use crate::style::{Color, Style};
 use crate::words::Lang;
+use soleira_shell::art::Kind;
 use std::cell::RefCell;
 use std::sync::{Arc, Mutex};
 use windows::Win32::Foundation::*;
@@ -30,6 +31,8 @@ pub struct Facts {
     pub on: bool,
     pub same: bool,
     pub key: bool,
+    /// there is a dock somewhere
+    pub dock: bool,
     pub seats: Vec<Seat>,
 }
 #[derive(Clone, Debug, PartialEq)]
@@ -38,6 +41,7 @@ pub enum Choice {
     Color(String, Color),
     Default(String),
     Same(bool),
+    Look(Kind),
     On(bool),
     Quit,
 }
@@ -97,8 +101,14 @@ impl Tray {
 impl Drop for Tray {
     fn drop(&mut self) {
         self.post(LEAVE);
+        // the icon is of the Explorer: frozen, it would hold the whole program here
         if let Some(t) = self.thread.take() {
-            let _ = t.join();
+            for _ in 0..40 {
+                if t.is_finished() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
         }
     }
 }
@@ -200,6 +210,14 @@ fn menu(hwnd: HWND) {
         if f.on {
             if f.seats.len() > 1 {
                 item(root, f.lang.same(), f.same, Choice::Same(!f.same));
+            }
+            if f.dock
+                && let Ok(sub) = CreatePopupMenu()
+            {
+                for k in Kind::ALL {
+                    item(sub, f.lang.look_of(k), false, Choice::Look(k));
+                }
+                let _ = AppendMenuW(root, MF_POPUP, sub.0 as usize, &HSTRING::from(f.lang.icons()));
             }
             line(root);
             let key = if f.key { "\tCtrl+Alt+Shift+B" } else { "" };

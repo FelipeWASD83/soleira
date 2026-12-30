@@ -99,6 +99,34 @@ pub struct Eye {
     pub mattered: Cell<u32>,
 }
 
+impl std::fmt::Debug for Eye {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "an eye on {}", self.monitor.name)
+    }
+}
+// Making textures and captures is free of threads, and the thread that opened it lets go of everything.
+unsafe impl Send for Eye {}
+
+/// What a thread needs to open an eye: it takes tens of milliseconds, and waits for the Explorer if it is stuck. Never in the
+/// thread that moves things.
+pub struct Order {
+    pub gpu: Gpu,
+    pub monitor: Monitor,
+    pub area: RECT,
+    pub per_second: f32,
+    /// windows to leave out, all of them showing
+    pub without: Vec<HWND>,
+}
+unsafe impl Send for Order {}
+impl Order {
+    pub fn open(self) -> Result<Eye> {
+        let eye = Eye::open(&self.gpu, &self.monitor, self.area, self.per_second)?;
+        eye.leave_out(&self.without)?;
+        eye.start()?;
+        Ok(eye)
+    }
+}
+
 fn overlap(a: &RECT, b: &RECT) -> bool {
     a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
 }
@@ -210,8 +238,12 @@ impl Eye {
 }
 impl Drop for Eye {
     fn drop(&mut self) {
-        let _ = self.session.Close();
-        let _ = self.pool.Close();
+        // with the Explorer frozen this waits for it, and who draws may not wait
+        let (session, pool) = (self.session.clone(), self.pool.clone());
+        std::thread::spawn(move || {
+            let _ = session.Close();
+            let _ = pool.Close();
+        });
     }
 }
 

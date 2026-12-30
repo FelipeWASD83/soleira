@@ -11,6 +11,7 @@ mod birth;
 mod cover;
 mod region;
 mod dock;
+mod ground;
 mod overlay;
 mod picture;
 mod selfie;
@@ -27,7 +28,10 @@ fn main() {
         Some("birth") => birth::run(&args[1..]),
         Some("overlay") => overlay::run(&args[1..]),
         Some("bare") => bare::run(&args[1..]),
+        Some("ground") => ground::run(&args[1..]),
+        Some("art") => art(&args[1..]),
         Some("parts") => parts(),
+        Some("apps") => apps(&args[1..]),
         Some("wall") => wall(&args[1..]),
         Some("same") => same(&args[1..]),
         Some("film") => shot::film(&args[1..]),
@@ -64,6 +68,36 @@ fn parts() -> windows::core::Result<()> {
     Ok(())
 }
 
+/// `apps [names]`: the programs with windows, whether they have the name of their button, and what is pinned.
+fn apps(args: &[String]) -> windows::core::Result<()> {
+    use soleira_shell::{apps, bars, icon, jump, parts};
+    unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED).ok()? };
+    let names = veil::has(args, "names");
+    let mut c = apps::Census::new();
+    let t = std::time::Instant::now();
+    let all = c.look();
+    let first = t.elapsed();
+    let t = std::time::Instant::now();
+    c.look();
+    println!("resolver {}, {} windows in {:.1} ms, again in {:.1} ms", c.resolves(), all.len(), first.as_secs_f64() * 1000.0, t.elapsed().as_secs_f64() * 1000.0);
+    let on: Vec<String> = bars::all().iter().flat_map(|b| parts::apps(b.hwnd).unwrap_or_default()).collect();
+    let mut seen = std::collections::BTreeMap::<String, usize>::new();
+    all.iter().for_each(|w| *seen.entry(w.id.clone()).or_default() += 1);
+    for (id, n) in &seen {
+        let w = all.iter().find(|w| w.id == *id).unwrap();
+        let file = apps::file_of(apps::process_of(w.hwnd));
+        let plain = apps::Census::plain(windows::Win32::Foundation::HWND(w.hwnd as _), apps::process_of(w.hwnd));
+        let j = jump::of(id);
+        println!("  button {} windows {n} plain {} icon {:?} name {} target {} recent {} tasks {} {}", on.contains(id), plain.as_ref() == Some(id), icon::of(id, file.as_deref(), Some(w.hwnd)).map(|i| i.side), apps::name(id, file.as_deref()).is_some(), apps::target(id, file.as_deref()).is_some(), j.recent.len(), j.tasks.len(), if names { id } else { "" });
+        if names {
+            println!("      {:?}", j.tasks.iter().map(|t| &t.name).collect::<Vec<_>>());
+        }
+    }
+    println!("buttons with no window seen: {}", on.iter().filter(|b| !seen.contains_key(*b)).count());
+    println!("pinned {} of {} buttons, trash {}", apps::pinned(&on).len(), on.len(), apps::trash() > 0);
+    Ok(())
+}
+
 /// `wall <kind> [seconds=5] [moving] [monitor=0]`: a known background under the taskbar, and nothing else.
 fn wall(args: &[String]) -> windows::core::Result<()> {
     use windows::Win32::UI::WindowsAndMessaging::*;
@@ -94,4 +128,33 @@ fn same(args: &[String]) -> windows::core::Result<()> {
     let n = a.enumerate_pixels().filter(|(x, y, p)| x + skip < a.width() && b.get_pixel_checked(*x, *y).is_none_or(|q| far(p, q))).count();
     println!("{n}");
     Ok(())
+}
+
+/// Every drawing of our own, big and in the size of a dock, over dark and over light: `art file.png`.
+fn art(args: &[String]) -> windows::core::Result<()> {
+    use soleira_shell::art::{Kind, draw};
+    let all: Vec<_> = Kind::ALL.into_iter().flat_map(|k| k.drawings().iter().flat_map(move |n| if k == Kind::Trash { vec![(k, *n, false), (k, *n, true)] } else { vec![(k, *n, false)] })).collect();
+    let (cell, across) = (280u32, 6u32);
+    let mut sheet = image::RgbaImage::new(cell * across, (all.len() as u32).div_ceil(across) * (cell + 80));
+    for (i, (k, n, full)) in all.into_iter().enumerate() {
+        let Some(icon) = draw(k, n, full) else { continue };
+        let i = i as u32;
+        let (x0, y0) = (i % across * cell, i / across * (cell + 80));
+        let one = image::RgbaImage::from_raw(256, 256, icon.bits.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], p[3]]).collect()).unwrap();
+        let small = image::imageops::resize(&one, 52, 52, image::imageops::FilterType::CatmullRom);
+        for y in 0..cell + 80 {
+            for x in 0..cell {
+                let ground = if (x < cell / 2) ^ (y > cell) { [38.0, 42.0, 50.0] } else { [222.0, 214.0, 200.0] };
+                let mut c = ground;
+                for (img, l, t) in [(&one, 12, 12), (&small, cell / 4 - 26, cell + 14), (&small, cell * 3 / 4 - 26, cell + 14)] {
+                    if x >= l && y >= t && x < l + img.width() && y < t + img.height() {
+                        let p = img.get_pixel(x - l, y - t);
+                        c = std::array::from_fn(|j| (p[j] as f32 + c[j] * (1.0 - p[3] as f32 / 255.0)).min(255.0));
+                    }
+                }
+                sheet.put_pixel(x0 + x, y0 + y, image::Rgba([c[0] as u8, c[1] as u8, c[2] as u8, 255]));
+            }
+        }
+    }
+    sheet.save(args.first().map(String::as_str).unwrap_or("art.png")).map_err(|_| soleira_glass::gpu::fail("the photo was not saved"))
 }

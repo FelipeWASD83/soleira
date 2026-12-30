@@ -10,8 +10,8 @@ inglês; tela em português e inglês; documentação e commits em português.
 ## Onde está
 
 Etapa a (provas). A DLL da transparência, o vidro atrás da barra e a doca com a bandeja nativa passaram no Windows Sandbox, juntos
-e com quedas (30/12/2026). Na tela real, as fotos e o custo de 29/12 são de um vidro com defeito (se enxergava) e precisam ser
-refeitos com `tools/prove.py` e `tools/cost.py`. Nada das etapas b a f existe. Resultados e números em
+e com quedas, e na tela real, com a DLL no Explorer do PC (30/12/2026). Falta refazer o custo com `tools/cost.py`, com a placa
+livre: o de 29/12 é de um vidro com defeito. Nada das etapas b a f existe. Resultados e números em
 `docs/pesquisa-barra-de-tarefas.md`: ler antes de mudar qualquer decisão daqui.
 
 ## Regras que não se quebram
@@ -20,7 +20,8 @@ refeitos com `tools/prove.py` e `tools/cost.py`. Nada das etapas b a f existe. R
 - `tap/` só muda opacidade, guarda o valor de antes e devolve. **Nunca `Visibility`**: já causou laço de quedas nesta build.
 - Teste que pode derrubar o Explorer roda só no Sandbox (`tools/sandbox.ps1`). A DLL só entra no Explorer do PC na versão que
   passou lá, e nunca com o TranslucentTB ligado.
-- Na tela real, só pelo `tools/prove.py`: ele espera 5 minutos sem ninguém e para no primeiro toque.
+- Na tela real, só pelo `tools/prove.py`: ele espera 5 minutos sem ninguém e para no primeiro toque (com a pessoa
+  avisada e liberando, `--idle 10`).
 - Nunca fechar o TranslucentTB nem outro programa da pessoa.
 - Não copiar código do TranslucentTB nem do Windhawk (GPL-3.0). Estudar pode.
 - Nada de kernel, arquivo do sistema, exceção no antivírus.

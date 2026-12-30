@@ -78,13 +78,19 @@ fechado: a transparência veio da DLL da Soleira, na primeira vez dela no Explor
 | Fundo claro com tema escuro | Legível, mas cinza e apagado. É acerto da etapa b. |
 | Processador com blocos rolando | 24,6% de um núcleo, contra 1% a 4% nas outras. Uma medida só, com compilações abertas: conferir ao refazer o custo. |
 
-### O vidro refeito, só em memória (30/12/2026)
-A versão 0.2.0 ainda não foi fotografada na tela real nem teve o custo medido. O contraste é do branco sobre a faixa do meio das
+### O vidro refeito (30/12/2026)
+Fotografado na tela real com a DLL ligada: barra, ilhas, Iniciar aberto, doca, onda, três fundos em movimento e o monitor em pé na
+0.2.0; barra, ilhas e doca de novo na 0.2.1. O vidro não se enxerga (0%), o Explorer é o mesmo, e o recorte da barra voltou. A
+lupa da pesquisa apareceu branca, e na rodada anterior era colorida: causa não conferida (a DLL só muda o fundo). O custo com
+a placa livre continua por medir; com a Unreal aberta, cada quadro levou de 0,20 a 0,46 ms de placa e o processador ficou entre
+0,8% e 5,6% de um núcleo. Os 24,6% com blocos rolando não se repetiram: deu 5,3%.
+
+O contraste foi medido nas fotos em memória da 0.2.1. Ele é do branco sobre a faixa do meio das
 ilhas, onde ficam relógio e ícones, no pior ponto de cada foto.
 
 | Fundo | Pior ponto | Mediana |
 | --- | --- | --- |
-| Papel de parede quase preto | 8,5:1 | 17,2:1 |
+| Papel de parede quase preto | 9,6:1 | 17,1:1 |
 | Escuro | 11,5:1 | 12,3:1 |
 | Colorido forte | 4,6:1 | 5,8:1 |
 | Claro, com tema escuro | 5,9:1 | 6,7:1 |

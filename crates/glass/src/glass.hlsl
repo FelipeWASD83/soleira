@@ -181,7 +181,7 @@ float3 body(float2 p) {
     float4 wide = cubic(p / res.xy, 5.0);
     // a quiet wallpaper stays sharp enough to be seen; text and windows melt into colour
     float busy = smoothstep(0.05, 0.24, sqrt(max(wide.a - lum(wide.rgb) * lum(wide.rgb), 0.0)));
-    float level = lerp(min(a.z, 1.0), a.z, busy) * lerp(0.12, 1.0, smoothstep(0.15, 1.0, t));
+    float level = lerp(min(a.z, 1.9), a.z, busy) * lerp(0.12, 1.0, smoothstep(0.15, 1.0, t));
     float2 bend = snell(n, t) * a.y * nn.z;
     float3 k;
     if (length(bend) < 0.6 * px) k = back(p + bend, level);

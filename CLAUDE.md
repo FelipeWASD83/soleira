@@ -11,8 +11,7 @@ inglês; tela em português e inglês; documentação e commits em português.
 
 Etapa a (provas). A DLL da transparência, o vidro atrás da barra e a doca com a bandeja nativa passaram no Windows Sandbox, juntos
 e com quedas, e na tela real, com a DLL no Explorer do PC (30/12/2026). Falta refazer o custo com `tools/cost.py`, com a placa
-livre: o de 29/12 é de um vidro com defeito. O material foi refeito na 0.2.0 e só foi visto em memória: falta fotografar na
-tela real. Nada das etapas b a f existe. Resultados e números em
+livre: o de 29/12 é de um vidro com defeito. O material foi refeito na 0.2.0 e conferido na tela real. Nada das etapas b a f existe. Resultados e números em
 `docs/pesquisa-barra-de-tarefas.md`: ler antes de mudar qualquer decisão daqui.
 
 ## Regras que não se quebram
@@ -48,6 +47,8 @@ tela real. Nada das etapas b a f existe. Resultados e números em
 
 ## Armadilhas
 
+- Papel de parede em vídeo tem blocos de compressão, e o ganho no escuro os realça: fundo calmo leva um desfoque pequeno, não
+  zero (`min(a.z, 1.9)` em `body`).
 - **O corpo do vidro não soma cinza.** Em fundo escuro ele multiplica a luz que já existe; somar um valor fixo vira placa cinza.
   Mudou `glass.hlsl`? Olhar ampliado em fundo escuro, claro, colorido e de texto, e medir o branco sobre o miolo: 4,5:1 ou mais.
 - **Só janela visível pode ficar fora da captura.** Com ela escondida o Windows diz "ok" e ignora, e o vidro se enxerga até virar

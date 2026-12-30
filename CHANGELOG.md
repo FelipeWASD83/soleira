@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1 (30/12/2026)
+
+**Corrigido**
+- O vidro realçava os blocos de compressão de papel de parede em vídeo, e aparecia um corte reto no meio da barra.
+
 ## 0.2.0 (30/12/2026)
 
 **Novo**

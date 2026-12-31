@@ -12,7 +12,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::BOOL;
 
 /// Something came under it: this long, and it is not only passing. It leaves sooner than it comes back.
-const BUSY: Duration = Duration::from_millis(260);
+const BUSY: Duration = Duration::from_millis(200);
 const CLEAR: Duration = Duration::from_millis(900);
 
 pub struct Under {

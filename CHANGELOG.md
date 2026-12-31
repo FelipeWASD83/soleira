@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.1 (31/12/2026)
+
+**Mudou**
+- "Só sair se tampar algo" enxerga melhor: caixa de texto vazia, botão, cartão e texto apagado agora contam, mesmo quase da cor
+  do fundo. Linha que divide a tela, fundo liso e granulado, não.
+- Com uma janela maximizada, a doca vai embora se o mouse estiver longe dela, mesmo perto da borda de baixo. Antes a faixa inteira a
+  segurava ali.
+
 ## 1.0.0 (31/12/2026)
 
 Um Menu Iniciar novo, e a doca por cima das janelas.

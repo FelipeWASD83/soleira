@@ -62,7 +62,8 @@ float4 ps_down(float4 at : SV_Position) : SV_Target {
     s += (t0.SampleLevel(smp, uv + px, 0) + t0.SampleLevel(smp, uv - px, 0) + t0.SampleLevel(smp, uv + float2(px.x, -px.y), 0) + t0.SampleLevel(smp, uv + float2(-px.x, px.y), 0)) * 0.125;
     return s;
 }
-// One square of the strip, `to.x` pixels wide: 1 when it has edges both ways. `to.y`: exposure of linear light, 0 when it is sRGB.
+// One square of the strip, `to.x` pixels wide. Red: it has edges both ways, as text has. Green: an edge goes through it, even a faint one:
+// the mean along each column and each row, that noise does not reach. `to.y`: exposure of linear light, 0 when it is sRGB.
 float3 plain(int2 p) {
     float3 k = t0.Load(int3(p, 0)).rgb;
     if (to.y > 0.0) {
@@ -75,15 +76,22 @@ float4 ps_busy(float4 at : SV_Position) : SV_Target {
     int w, h, n = (int)to.x;
     t0.GetDimensions(w, h);
     int2 from = (int2)at.xy * n, last = int2(w, h) - 1;
-    float across = 0.0, down = 0.0;
+    float across = 0.0, down = 0.0, wall = 0.0;
+    float3 column[48], row[48];
+    [loop] for (int i = 0; i < 48; i++) column[i] = row[i] = 0.0;
+    n = min(n, 48);
     [loop] for (int y = 0; y < n; y++)
         [loop] for (int x = 0; x < n; x++) {
             int2 p = from + int2(x, y);
             float3 k = plain(p);
-            across += top(abs(plain(min(p + int2(1, 0), last)) - k)) > 0.07;
-            down += top(abs(plain(min(p + int2(0, 1), last)) - k)) > 0.07;
+            float3 r = plain(min(p + int2(1, 0), last)) - k, u = plain(min(p + int2(0, 1), last)) - k;
+            across += top(abs(r)) > 0.055;
+            down += top(abs(u)) > 0.055;
+            column[x] += r;
+            row[y] += u;
         }
-    return min(across, down) >= 0.03 * n * n ? 1.0 : 0.0;
+    [loop] for (int j = 0; j < n; j++) wall = max(wall, max(top(abs(column[j])), top(abs(row[j]))) / n);
+    return float4(min(across, down) >= 0.03 * n * n, wall > 0.014, 0.0, 1.0);
 }
 // B-spline read of one level, so blurred areas never show texels.
 float4 cubic(float2 uv, float level) {

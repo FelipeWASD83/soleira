@@ -44,6 +44,8 @@ const FAR: u64 = 120;
 const NEAR: u64 = 30;
 /// and this long after the last use of it, it goes again
 const STAY: Duration = Duration::from_millis(480);
+/// who called it from the edge may still have a way to go to it
+const WAY: Duration = Duration::from_millis(900);
 /// files held this long over a program that is open bring it to the front
 const SPRING: u64 = 800;
 
@@ -577,7 +579,14 @@ impl App {
                 next = Some(next.unwrap_or(wait).min(wait));
             } else if fills {
                 let board = d.board().unwrap_or_default().map(|v| v as i32);
-                let on = inside(&home, 0) || inside(&RECT { left: board[0], top: board[1], right: board[2], bottom: board[3] }, (10.0 * k) as i32);
+                // on its pieces or between them and the edge. The rest of the strip is of the window
+                let hem = |r: RECT| match d.side {
+                    bars::Side::Bottom => RECT { bottom: m.bottom, ..r },
+                    bars::Side::Top => RECT { top: m.top, ..r },
+                    bars::Side::Left => RECT { left: m.left, ..r },
+                    bars::Side::Right => RECT { right: m.right, ..r },
+                };
+                let on = near.0 || d.stands().into_iter().chain([RECT { left: board[0], top: board[1], right: board[2], bottom: board[3] }]).any(|r| inside(&hem(r), (10.0 * k) as i32));
                 self.desk.clicked |= front && on;
                 let drag = d.dock.as_ref().is_some_and(|x| x.drag.is_some() || x.focus.is_some());
                 if on || menu || drag || sheet == Some(bar) || self.desk.start == Some(bar) || front && !self.desk.clicked {
@@ -593,7 +602,7 @@ impl App {
                 d.put_away(!wants);
                 self.desk.knock.remove(&bar);
                 if wants {
-                    self.desk.used.insert(bar, now);
+                    self.desk.used.insert(bar, if near.0 { now + WAY } else { now });
                     d.covered = false;
                     next = Some(next.unwrap_or(110).min(110));
                 }

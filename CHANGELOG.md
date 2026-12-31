@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.3 (31/12/2026)
+
+- **A barra aparece junto com o Menu Iniciar por cima do que está em tela cheia**, e volta para trás dele quando o menu fecha.
+- **Muito menos memória:** quem olha se a doca tampa alguma coisa reservava 217 MB no programa e mais ou menos o mesmo na placa de vídeo, e no
+  programa a reserva ficava para sempre. As respostas são as mesmas, sem essa reserva.
+
 ## 1.2.2 (31/12/2026)
 
 - **Com um jogo ou um filme em tela cheia, a tecla Windows abre o Menu Iniciar da Soleira**, e não mais o do Windows. Ao fechar, o teclado volta para

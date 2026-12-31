@@ -46,6 +46,8 @@ const NEAR: u64 = 30;
 const STAY: Duration = Duration::from_millis(480);
 /// who called it from the edge may still have a way to go to it
 const WAY: Duration = Duration::from_millis(900);
+/// The menu of ours has this long to show itself.
+const CALLED: Duration = Duration::from_millis(500);
 /// files held this long over a program that is open bring it to the front
 const SPRING: u64 = 800;
 
@@ -151,6 +153,10 @@ pub struct Desk {
     /// the process of the Start menu, and the bar it was opened over
     clerk: Option<std::process::Child>,
     start: Option<isize>,
+    /// when it was called
+    called: Option<Instant>,
+    /// the bar that came in front of something in full screen with it, and what that is
+    lifted: Option<(isize, isize)>,
 }
 
 /// Something that may take long, away from the loop.
@@ -216,6 +222,8 @@ impl Desk {
             known: false,
             clerk: None,
             start: None,
+            called: None,
+            lifted: None,
         }
     }
     fn of_window(&self, h: isize) -> Option<&str> {
@@ -523,11 +531,13 @@ impl App {
         let inside = |r: &RECT, by: i32| p.x >= r.left - by && p.x < r.right + by && p.y >= r.top - by && p.y < r.bottom + by;
         let front = bars::is_bar(unsafe { GetForegroundWindow() });
         let (menu, sheet) = (bars::menu(), self.desk.sheet.as_ref().filter(|s| s.open()).and_then(Sheet::of).map(|s| s.0));
-        let mut next: Option<u64> = None;
-        let mut turned = false;
-        if self.desk.start.is_some() && !crate::menu::shown() {
+        // it takes some frames to be there
+        if self.desk.start.is_some() && !crate::menu::shown() && self.desk.called.is_none_or(|t| t.elapsed() > CALLED) {
             self.desk.start = None;
         }
+        self.lift();
+        let mut next: Option<u64> = (self.desk.start.is_some() || self.desk.lifted.is_some()).then_some(60);
+        let mut turned = false;
         if !front {
             self.desk.clicked = false;
         }
@@ -634,6 +644,20 @@ impl App {
         }
         if let Some(ms) = next {
             self.after(Later::Tuck, ms);
+        }
+    }
+    /// Something in full screen is over the bars. The one that the menu was opened over comes in front with it, as that of Windows
+    /// does, and goes back with it too.
+    fn lift(&mut self) {
+        if let Some(d) = self.desk.start.and_then(|b| self.dresses.iter().find(|d| d.bar.hwnd.0 as isize == b)) {
+            if let Some(who) = bars::lift(d.bar.hwnd, &bars::home(&d.bar.rect, &d.monitor.rect)) {
+                log(&format!("{}: in front of the full screen", d.monitor.name));
+                self.desk.lifted = Some((d.bar.hwnd.0 as isize, who));
+                self.after(Later::Order, 20);
+            }
+        } else if let Some((bar, who)) = self.desk.lifted.take() {
+            log(&format!("back behind the full screen: {}", bars::lower(HWND(bar as _), who)));
+            self.after(Later::Order, 20);
         }
     }
     pub fn was_hiding(&mut self, was: bool) {
@@ -1112,6 +1136,7 @@ impl App {
             (_, Some(m)) => (m.handle, bars::Side::Bottom, ((m.rect.left + m.rect.right) / 2, m.rect.bottom)),
             _ => return false,
         };
+        let was = crate::menu::shown();
         let open = crate::menu::call(handle.0 as isize, side, at.0, at.1);
         log(&format!("Start over {at:?}: {open}"));
         if !open {
@@ -1119,7 +1144,9 @@ impl App {
             self.desk.hire();
         }
         self.desk.start = i.map(|i| self.dresses[i].bar.hwnd.0 as isize).filter(|_| open);
-        self.after(Later::Tuck, 30);
+        // with it there already, this closes it
+        self.desk.called = (!was).then(Instant::now);
+        self.after(Later::Tuck, 0);
         open
     }
     /// The key of Windows was pressed alone, and the menu of Windows did not open.

@@ -46,7 +46,7 @@ com a placa livre. Resultados e números em `docs/pesquisa-barra-de-tarefas.md`:
   O Menu Iniciar também é **outro processo** (`Soleira.exe --menu <pid>`, `menu/`), que espera escondido e abre em ~20 ms: `mod.rs` é a
   janela e a conversa (achado pela classe `Soleira.Menu`), `view.rs` o desenho, `find.rs` a busca e as páginas de Configurações, `book.rs`
   lê programas, fixados e ícones numa thread e guarda `~/.soleira/start.json`; `shell/src/programs.rs` pergunta ao Windows. `win_key.rs` é
-  a tecla Windows sozinha, por Raw Input, **sem gancho de teclado**; vale também em tela cheia (pedido dele, bateria `start-full`). `room.rs` é a doca sem espaço reservado, `under.rs` olha se ela tampa
+  a tecla Windows sozinha, por Raw Input, **sem gancho de teclado**; vale também em tela cheia (pedido dele, bateria `start-full`), e a barra vem para a frente junto e volta para trás com ele (`lift` em `desk.rs` e `bars.rs`: o Explorer não faz isso por um menu que não é o dele). `room.rs` é a doca sem espaço reservado, `under.rs` olha se ela tampa
   algo (a régua é o `peek.rs` do `glass`: texto, ou forma que não chega à borda da tela; mexeu nela, `tools/under-pages.py`), e quem esconde e traz de volta pela borda é o `tuck` do `desk.rs`. Opções: `start.own`, `start.key`, `dock.onlyCovering`.
   A janela é **outro processo** (`Soleira.exe --window`), para a memória dela não ficar na barra: `window/mod.rs` é o laço,
   `view.rs` as telas, `ui.rs` os controles (modo imediato), `canvas.rs` o Direct2D, `sample.rs` as amostras com o vidro de verdade.
@@ -82,7 +82,7 @@ com a placa livre. Resultados e números em `docs/pesquisa-barra-de-tarefas.md`:
 ## Como rodar
 
 - `tools\cargo-idle.ps1 build --release -p soleira-proof` e `tools\cargo-idle.ps1 test --release -p soleira-glass`.
-- Sem abrir nada na tela: `soleira-proof birth` mede cada passo de criar um vidro em cada monitor, e `overlay` diz se um medidor
+- Sem abrir nada na tela: `soleira-proof birth` mede cada passo de criar um vidro em cada monitor, `weight` a memória de cada um, e `overlay` diz se um medidor
   de quadros escreve por cima do desenho.
 - Ordens do programa: sem nada abre a barra e a janela; `--startup` e `--closed` só a barra; `--window` só a janela; `--quit` fecha
   os dois e devolve a barra; `--restore` devolve **e deixa em repouso** (`on: false`): nunca usar em instalador.
@@ -161,6 +161,9 @@ com a placa livre. Resultados e números em `docs/pesquisa-barra-de-tarefas.md`:
   o teste de unidade do `peek.rs` tem nuvens com grão. Fundo dele que errar entra em `build/under` (fora do git), nunca no repositório.
 - **Atalho do Windows com a tecla Win esconde a descida da outra tecla** do Raw Input (Win+E): só a subida chega. Por isso `win_key.rs`
   guarda quais estão apertadas. Teste que aperta e solta no mesmo milissegundo prova bobagem: segurar 60 ms.
+- **Lista dentro de shader custa caro:** duas `float3[48]` no `ps_busy` faziam o driver da NVIDIA reservar 217 MB no processo (um bloco só, vazio, fora da
+  RAM, que só some com a placa) e ~225 MB na placa enquanto olhava. Somar de novo a cada pergunta dá a mesma resposta (nas provas por processador, 1,7 vez mais lento; na placa não foi medido). `soleira-proof weight` pesa cada
+  passo (placa, vidro, captura, `peek`): rodar ao mexer em shader. Memória privada alta com pouca RAM: procurar primeiro um bloco `0x404`.
 - Nem toda placa aceita quadros para o compositor (a Intel de mentira do Sandbox recusa): `Gpu::quiet` experimenta uma por uma.
 - `WM_ACTIVATE` pode chegar no meio de um desenho, com o estado emprestado: anotar (`LEFT`) e fechar depois.
 - Na `falls`, o caso `f-held` às vezes reprova com o desenho da doca ainda na tela: é o depurador segurando a thread que tem a janela.

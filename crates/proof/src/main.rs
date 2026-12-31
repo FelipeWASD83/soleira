@@ -21,6 +21,7 @@ mod selfie;
 mod shot;
 mod veil;
 mod watch;
+mod weight;
 
 /// What each bar has against it now. Only reads.
 fn scene() -> windows::core::Result<()> {
@@ -46,6 +47,7 @@ fn main() {
         Some("veil") => veil::run(&args[1..], false),
         Some("dock") => veil::run(&args[1..], true),
         Some("birth") => birth::run(&args[1..]),
+        Some("weight") => weight::run(&args[1..]),
         Some("overlay") => overlay::run(&args[1..]),
         Some("bare") => bare::run(&args[1..]),
         Some("ground") => ground::run(&args[1..]),
@@ -64,7 +66,7 @@ fn main() {
         Some("shot") => shot::run(&args[1..]),
         Some("picture") => picture::run(&args[1..]),
         _ => {
-            eprintln!("proofs: mirror, picture, veil, dock, bare, birth, overlay, parts, wall, selfie, shot, same, film");
+            eprintln!("proofs: mirror, picture, veil, dock, bare, birth, weight, overlay, parts, wall, selfie, shot, same, film");
             return;
         }
     };

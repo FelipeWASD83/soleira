@@ -162,7 +162,10 @@ fn of_the_shell(h: HWND) -> bool {
 
 /// The window above the bar that hides it whole: a game or a film in full screen, never one of ours.
 fn hider(bar: HWND) -> Option<HWND> {
-    let b = rect(bar)?;
+    hider_at(bar, rect(bar)?)
+}
+/// The same for a place where the bar is not yet.
+fn hider_at(bar: HWND, b: RECT) -> Option<HWND> {
     let mut who = None;
     over(&b, Some(bar), |h, r| {
         let all = r.left <= b.left && r.top <= b.top && r.right >= b.right && r.bottom >= b.bottom;
@@ -186,6 +189,25 @@ pub fn cover(bar: HWND) -> String {
 }
 pub fn covered(bar: HWND) -> bool {
     rect(bar).is_none() || hider(bar).is_some()
+}
+/// Brings a bar in front of what is in full screen over its place, and says what that is. It does not wait for the Explorer.
+pub fn lift(bar: HWND, home: &RECT) -> Option<isize> {
+    let who = hider_at(bar, *home)?;
+    order(bar, HWND_TOPMOST);
+    Some(who.0 as isize)
+}
+/// And puts it behind that again, unless it is gone or another window took its place: then the bar is where Windows wants it.
+pub fn lower(bar: HWND, who: isize) -> bool {
+    let (who, front) = (HWND(who as _), unsafe { GetForegroundWindow() });
+    let on = |h: HWND| unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) };
+    let there = unsafe { IsWindowVisible(who) }.as_bool() && !unsafe { IsIconic(who) }.as_bool() && (front == who || front.is_invalid() || on(front) != on(who));
+    if there {
+        order(bar, who);
+    }
+    there
+}
+fn order(bar: HWND, after: HWND) {
+    let _ = unsafe { SetWindowPos(bar, Some(after), 0, 0, 0, 0, SWP_ASYNCWINDOWPOS | SWP_NOSENDCHANGING | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOMOVE | SWP_NOSIZE) };
 }
 
 /// A window that somebody works in, as far as a bar cares.

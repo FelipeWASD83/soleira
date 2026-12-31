@@ -188,6 +188,7 @@ Custo (**a refazer**, ver a correção acima; 9 s cada; a placa é medida pelo c
 | Doca, papel de parede animado | 30 | 0,7% | 10,8% | 2,1% |
 
 Cada quadro custa perto de 0,2 ms de placa. Memória: 17 a 26 MB na RAM e 124 a 137 MB reservados.
+Da 1.0.1 à 1.2.2 quem olha embaixo da doca reservava mais 217 MB (e 225 na placa); medido e tirado na 1.2.3 com `soleira-proof weight`: 305 MB para 87.
 
 Antes do Sandbox, a DLL da transparência foi testada num processo de mentira com XAML próprio (`tap/test/host.cpp`): escondeu em até 18
 ms, devolveu o valor exato (inclusive "nunca definido") e fez isso também com o programa morto à força, dez vezes. O retângulo

@@ -79,16 +79,28 @@ float3 plain(int2 p) {
 float3 smooth(int2 p, int2 last) {
     return (plain(min(p, last)) + plain(min(p + int2(1, 0), last)) + plain(min(p + int2(0, 1), last)) + plain(min(p + 1, last))) * 0.25;
 }
+// The step between a line of the square and the next one, as a mean along it: columns, or rows. Added up again each time it is asked
+// for and never kept in a list: a list in a shader is room that the card puts aside for everything it can draw at once, and two of 48
+// were 217 MB of it (`soleira-proof weight`).
+float step_at(int2 from, int2 last, int n, int i, bool row) {
+    float3 sum = 0.0;
+    int2 next = row ? int2(0, 1) : int2(1, 0);
+    [loop] for (int j = 0; j < n; j++) {
+        int2 p = from + (row ? int2(j, i) : int2(i, j));
+        sum += plain(min(p + next, last)) - plain(p);
+    }
+    return top(abs(sum)) / n;
+}
 // How much the highest step stands out of the others that are not beside it.
-float stands(float3 line_[48], int n) {
+float stands(int2 from, int2 last, int n, bool row) {
     int best = 0, far = 0;
     float most = 0.0, rest = 0.0;
     [loop] for (int i = 0; i < n; i++) {
-        float v = top(abs(line_[i])) / n;
+        float v = step_at(from, last, n, i, row);
         if (v > most) { most = v; best = i; }
     }
     [loop] for (int j = 0; j < n; j++)
-        if (abs(j - best) > max(n / 6, 2)) { rest += top(abs(line_[j])) / n; far++; }
+        if (abs(j - best) > max(n / 6, 2)) { rest += step_at(from, last, n, j, row); far++; }
     return most - 4.0 * rest / max(far, 1);
 }
 float4 ps_busy(float4 at : SV_Position) : SV_Target {
@@ -96,21 +108,15 @@ float4 ps_busy(float4 at : SV_Position) : SV_Target {
     t0.GetDimensions(w, h);
     int2 from = (int2)at.xy * n, last = int2(w, h) - 1;
     float across = 0.0, down = 0.0;
-    float3 column[48], row[48];
-    [loop] for (int i = 0; i < 48; i++) column[i] = row[i] = 0.0;
     n = min(n, 48);
     [loop] for (int y = 0; y < n; y++)
         [loop] for (int x = 0; x < n; x++) {
             int2 p = from + int2(x, y);
-            float3 k = plain(p);
-            float3 r = plain(min(p + int2(1, 0), last)) - k, u = plain(min(p + int2(0, 1), last)) - k;
             float3 s = smooth(p, last);
             across += top(abs(smooth(p + int2(2, 0), last) - s)) > 0.085;
             down += top(abs(smooth(p + int2(0, 2), last) - s)) > 0.085;
-            column[x] += r;
-            row[y] += u;
         }
-    return float4(min(across, down) >= 0.03 * n * n, max(stands(column, n), stands(row, n)) > 0.0196, 0.0, 1.0);
+    return float4(min(across, down) >= 0.03 * n * n, max(stands(from, last, n, false), stands(from, last, n, true)) > 0.0196, 0.0, 1.0);
 }
 // B-spline read of one level, so blurred areas never show texels.
 float4 cubic(float2 uv, float level) {

@@ -89,14 +89,20 @@ pub struct Dress {
     slip: [f32; 2],
     /// somebody is using the dock: it does not hide
     held: bool,
+    /// only the colors are changing, and slowly
+    pub fading: bool,
+    slow: bool,
 }
 
 fn px(v: f32) -> Spring {
     Spring::new(v, 0.40, 0.80).eps(0.05)
 }
 fn part(v: f32) -> Spring {
-    Spring::new(v, 0.32, 1.0).eps(0.002)
+    Spring::new(v, QUICK, 1.0).eps(0.002)
 }
+const QUICK: f32 = 0.32;
+/// A color that follows something takes some seconds: nobody asked for it now.
+const SLOW: f32 = 3.0;
 fn flat(l: &Levels) -> [f32; 12] {
     [l.frost, l.veil, l.tint, l.line, l.shadow, l.from[0], l.from[1], l.from[2], l.to[0], l.to[1], l.to[2], l.soft]
 }
@@ -156,6 +162,8 @@ impl Dress {
             cut: false,
             slip: [0.0; 2],
             held: false,
+            fading: false,
+            slow: false,
         };
         d.follow(bar.rect);
         d.aim();
@@ -201,9 +209,19 @@ impl Dress {
 
     pub fn wear(&mut self, style: Style, adjust: Adjust, around: Around) {
         if (style, adjust, around) != (self.style, self.adjust, self.around) {
+            let old = self.around;
+            // the first color of the wallpaper is only late, and not a change
+            let follows = (style, adjust) == (self.style, self.adjust) && Around { paper: old.paper, song: old.song, ..around } == old && (old.paper.is_some() || around.song != old.song);
             (self.style, self.adjust, self.around) = (style, adjust, around);
+            let still = !self.moving || self.fading;
             self.aim();
+            self.pace(if follows { SLOW } else { QUICK });
+            self.fading = follows && still;
         }
+    }
+    fn pace(&mut self, response: f32) {
+        self.slow = response == SLOW;
+        self.levels.iter_mut().chain(&mut self.stain).for_each(|s| s.pace(response));
     }
     pub fn know(&mut self, parts: Parts) {
         if parts != self.parts {
@@ -225,7 +243,7 @@ impl Dress {
             // the drawing stays, since the dock comes and goes by itself, and only the tray goes with the bar
             let at = home(&rect, &self.monitor.rect);
             self.slip = [(rect.left - at.left) as f32, (rect.top - at.top) as f32];
-            self.moving = true;
+            (self.moving, self.fading) = (true, false);
             self.hold(self.held);
         } else {
             self.pane.slide(Dress::area(&rect, self.side, self.monitor.scale, false));
@@ -251,7 +269,7 @@ impl Dress {
         let hide = self.away() && !on;
         if let Some(d) = &mut self.dock {
             d.hide(hide);
-            self.moving = true;
+            (self.moving, self.fading) = (true, false);
         }
     }
     /// What there is to show on it.
@@ -339,7 +357,7 @@ impl Dress {
     }
     /// Something changed on the dock: there is movement to make.
     pub fn stir(&mut self) {
-        self.moving = true;
+        (self.moving, self.fading) = (true, false);
         if let Some(d) = &mut self.dock {
             d.dirty();
         }
@@ -425,7 +443,7 @@ impl Dress {
             self.haze.to = g.frost;
             self.stain.iter_mut().zip(g.tint).for_each(|(s, v)| s.to = v);
         }
-        self.moving = true;
+        (self.moving, self.fading) = (true, false);
         self.weigh();
     }
     /// The glass shows only when it is wanted, possible and has a picture.
@@ -438,12 +456,13 @@ impl Dress {
         self.style.glass() && !self.around.solid && self.bare && !self.secret
     }
 
-    fn springs(&mut self) -> impl Iterator<Item = &mut Spring> {
-        self.edges.iter_mut().flatten().chain(&mut self.levels).chain(&mut self.stain).chain([&mut self.rise, &mut self.radius, &mut self.glass, &mut self.pale, &mut self.refraction, &mut self.haze])
+    fn shapes(&mut self) -> impl Iterator<Item = &mut Spring> {
+        self.edges.iter_mut().flatten().chain([&mut self.rise, &mut self.radius, &mut self.glass, &mut self.pale, &mut self.refraction, &mut self.haze])
     }
     /// Goes there at once.
     pub fn land(&mut self) {
-        self.springs().for_each(|s| s.jump(s.to));
+        self.shapes().for_each(|s| s.jump(s.to));
+        self.levels.iter_mut().chain(&mut self.stain).for_each(|s| s.jump(s.to));
         if let Some(d) = &mut self.dock {
             d.land();
         }
@@ -457,19 +476,28 @@ impl Dress {
         if !self.moving {
             return Ok(());
         }
+        // a color that jumps is no calmer than one that changes slowly
+        let (levels, stain) = (self.levels, self.stain);
         if calm {
             self.land();
+            if self.slow {
+                (self.levels, self.stain) = (levels, stain);
+            }
         }
+        let colors = self.levels.iter_mut().chain(&mut self.stain).fold(false, |on, s| s.step(dt, false) | on);
         let mut going = false;
-        for s in self.springs() {
+        for s in self.shapes() {
             going |= s.step(dt, false);
         }
         if let Some(d) = &mut self.dock {
             d.rise(self.rise.x);
             going |= d.step(dt);
         }
-        self.moving = going;
-        if !going {
+        self.fading = self.slow && !going;
+        self.moving = going || colors;
+        if !self.moving {
+            self.fading = false;
+            self.pace(QUICK);
             let plan = plan(self.style, &self.adjust, &self.around, &self.room());
             for i in 0..MOST {
                 self.here[i] = plan.pieces[i].is_some();

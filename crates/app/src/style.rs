@@ -57,6 +57,9 @@ pub struct Adjust {
     /// side of the icons of a dock
     #[serde(skip_serializing_if = "Option::is_none")]
     pub icons: Option<f32>,
+    /// while something plays, the color is the one of its cover
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub music: Option<bool>,
 }
 impl Adjust {
     /// A file is only data: whatever is out of the limits, or is not a number, becomes something that works.
@@ -71,6 +74,7 @@ impl Adjust {
             height: fit(self.height, 34.0, 110.0),
             gap: fit(self.gap, 0.0, 200.0),
             icons: fit(self.icons, 32.0, 64.0),
+            music: self.music,
         }
     }
     pub fn untouched(&self) -> bool {
@@ -78,10 +82,12 @@ impl Adjust {
     }
 }
 
-/// `windows` follows the accent color of Windows; the others are written as #rrggbb, one or two of them.
+/// `windows` follows the accent color of Windows and `wallpaper` what is on the desktop; the others are written as
+/// #rrggbb, one or two of them.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Color {
     Windows,
+    Wallpaper,
     Plain([f32; 3]),
     Blend([f32; 3], [f32; 3]),
 }
@@ -100,6 +106,9 @@ impl std::str::FromStr for Color {
         if s == "windows" {
             return Ok(Color::Windows);
         }
+        if s == "wallpaper" {
+            return Ok(Color::Wallpaper);
+        }
         // the > has a meaning of its own on a command line, so a dash is as good
         match s.split_once(['>', '-']) {
             Some((a, b)) => Ok(Color::Blend(hex(a).ok_or_else(bad)?, hex(b).ok_or_else(bad)?)),
@@ -112,6 +121,7 @@ impl std::fmt::Display for Color {
         let h = |c: &[f32; 3]| c.map(|v| format!("{:02x}", (v.clamp(0.0, 1.0) * 255.0).round() as u8)).concat();
         match self {
             Color::Windows => f.write_str("windows"),
+            Color::Wallpaper => f.write_str("wallpaper"),
             Color::Plain(a) => write!(f, "#{}", h(a)),
             Color::Blend(a, b) => write!(f, "#{}>#{}", h(a), h(b)),
         }
@@ -137,7 +147,12 @@ pub struct Around {
     pub accent: [f32; 3],
     /// the person turned the transparency of Windows off
     pub solid: bool,
+    /// the colors of the wallpaper of this monitor, once they are known
+    pub paper: Option<Pair>,
+    /// and of what is playing, while it does
+    pub song: Option<Pair>,
 }
+pub type Pair = ([f32; 3], [f32; 3]);
 
 fn light_of(c: [f32; 3]) -> f32 {
     let l = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
@@ -255,14 +270,19 @@ fn islands(room: &Room, along: [f32; 2], across: [f32; 2], gap: f32) -> [Option<
     out
 }
 
+/// The color of a style when nobody chose one.
+pub const OWN: Color = Color::Wallpaper;
+
 pub fn plan(style: Style, adjust: &Adjust, around: &Around, room: &Room) -> Plan {
+    let song = around.song.filter(|_| adjust.music == Some(true));
+    let color = song.map(|(a, b)| Color::Blend(a, b)).or(adjust.color).or((style == Style::Color).then_some(OWN));
     let up = room.side.upright();
     let (along, across) = split(room.bar, up);
     let thick = across[1] - across[0];
     let mut pieces = [None; MOST];
     let mut radius = 0.0;
     // the transparent style has pieces too: nobody sees them, and what holds the text up is around them
-    let bare = style == Style::Transparent && adjust.color.is_none();
+    let bare = style == Style::Transparent && color.is_none();
     if style.loose() || bare {
         // in a dock these numbers are about the dock, and the tray beside it is a plain island
         let adjust = if style.dock() { &Adjust::default() } else { adjust };
@@ -295,6 +315,8 @@ pub fn plan(style: Style, adjust: &Adjust, around: &Around, room: &Room) -> Plan
         let (a, b) = match c {
             None => return None,
             Some(Color::Windows) => (around.accent, around.accent),
+            // not known yet: a moment without color, and not the color of something else
+            Some(Color::Wallpaper) => around.paper.unwrap_or((base, base)),
             Some(Color::Plain(a)) => (a, a),
             Some(Color::Blend(a, b)) => (a, b),
         };
@@ -304,17 +326,17 @@ pub fn plan(style: Style, adjust: &Adjust, around: &Around, room: &Room) -> Plan
     match style {
         Style::Transparent => {
             levels.soft = 1.0;
-            if let Some((a, b)) = chosen(adjust.color) {
+            if let Some((a, b)) = chosen(color) {
                 levels = Levels { from: a, to: b, tint: adjust.opacity.unwrap_or(0.2), ..levels };
             }
         }
         Style::Color => {
-            let (a, b) = chosen(Some(adjust.color.unwrap_or(Color::Windows))).unwrap();
+            let (a, b) = chosen(color).unwrap();
             levels = Levels { from: a, to: b, tint: adjust.opacity.unwrap_or(0.9), veil: 1.0, line: 0.6, ..levels };
         }
         _ => {
             levels = Levels { frost: 1.0, veil: 1.0, line: 1.0, shadow: style.loose() as u8 as f32, ..levels };
-            if let Some((a, b)) = chosen(adjust.color) {
+            if let Some((a, b)) = chosen(color) {
                 levels = Levels { from: a, to: b, tint: adjust.opacity.unwrap_or(0.45), ..levels };
             }
         }
@@ -328,7 +350,7 @@ pub fn plan(style: Style, adjust: &Adjust, around: &Around, room: &Room) -> Plan
     let glass = (style.glass() && !around.solid).then(|| Glass {
         frost: adjust.blur.unwrap_or(9.0),
         refraction: adjust.refraction.unwrap_or(1.0),
-        tint: chosen(adjust.color).map_or([0.0; 4], |(a, _)| [a[0], a[1], a[2], adjust.opacity.unwrap_or(0.35)]),
+        tint: chosen(color).map_or([0.0; 4], |(a, _)| [a[0], a[1], a[2], adjust.opacity.unwrap_or(0.35)]),
     });
     Plan { pieces, radius, levels, glass }
 }
@@ -337,7 +359,7 @@ pub fn plan(style: Style, adjust: &Adjust, around: &Around, room: &Room) -> Plan
 mod test {
     use super::*;
 
-    const DARK: Around = Around { light: false, accent: [0.0, 0.47, 0.83], solid: false };
+    const DARK: Around = Around { light: false, accent: [0.0, 0.47, 0.83], solid: false, paper: None, song: None };
     fn room() -> Room {
         Room { bar: [0.0, 40.0, 2752.0, 88.0], side: Side::Bottom, programs: vec![[1221.0, 40.0, 1530.0, 88.0]], tray: Some([2498.0, 40.0, 2752.0, 88.0]), dock: None }
     }
@@ -377,6 +399,25 @@ mod test {
     fn without_the_parts_islands_are_one_block() {
         let r = Room { programs: vec![], tray: None, ..room() };
         assert_eq!(plan(Style::IslandsGlass, &Adjust::default(), &DARK, &r).pieces, plan(Style::FloatingGlass, &Adjust::default(), &DARK, &r).pieces);
+    }
+
+    #[test]
+    fn the_color_comes_from_the_wallpaper_and_music_goes_first() {
+        let (red, sea) = (([0.4, 0.1, 0.1], [0.3, 0.1, 0.2]), ([0.0, 0.2, 0.3], [0.0, 0.3, 0.3]));
+        let around = Around { paper: Some(red), song: Some(sea), ..DARK };
+        let of = |s, a: Adjust, around: &Around| {
+            let l = plan(s, &a, around, &room()).levels;
+            ((l.from, l.to), l.tint)
+        };
+        let music = Adjust { music: Some(true), ..Default::default() };
+        assert_eq!(of(Style::Color, Adjust::default(), &around), (red, 0.9));
+        assert_eq!(of(Style::Color, music, &around), (sea, 0.9));
+        assert_eq!(of(Style::Color, music, &Around { song: None, ..around }), (red, 0.9));
+        // the others only when they are asked to
+        assert_eq!(of(Style::Frosted, Adjust::default(), &around).1, 0.0);
+        assert_eq!(of(Style::Frosted, Adjust { color: Some(Color::Wallpaper), ..Default::default() }, &around), (red, 0.45));
+        assert_eq!(of(Style::Frosted, music, &Around { song: None, ..around }).1, 0.0);
+        assert_eq!("wallpaper".parse::<Color>().unwrap().to_string(), "wallpaper");
     }
 
     #[test]

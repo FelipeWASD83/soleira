@@ -79,7 +79,7 @@ fn package_of(pid: u32) -> Option<String> {
 }
 
 /// Whether the taskbar would have a button for a window.
-fn has_button(h: HWND) -> bool {
+pub(crate) fn has_button(h: HWND) -> bool {
     unsafe {
         if !IsWindowVisible(h).as_bool() {
             return false;

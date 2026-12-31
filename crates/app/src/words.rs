@@ -65,7 +65,7 @@ impl Lang {
         }
     }
     pub fn color(self, i: usize) -> &'static str {
-        const NAMES: [(&str, &str); 8] = [("Do Windows", "From Windows"), ("Grafite", "Graphite"), ("Vinho", "Wine"), ("Meia-noite", "Midnight"), ("Oceano", "Ocean"), ("Floresta", "Forest"), ("Ameixa", "Plum"), ("Brasa", "Ember")];
+        const NAMES: [(&str, &str); 9] = [("Do papel de parede", "From the wallpaper"), ("Do Windows", "From Windows"), ("Grafite", "Graphite"), ("Vinho", "Wine"), ("Meia-noite", "Midnight"), ("Oceano", "Ocean"), ("Floresta", "Forest"), ("Ameixa", "Plum"), ("Brasa", "Ember")];
         let (pt, en) = NAMES[i];
         self.of_two(pt, en)
     }
@@ -81,6 +81,13 @@ words! {
     monitor: "Monitor", "Monitor";
     same: "Todos os monitores iguais", "Same on every monitor";
     default: "Voltar ao padrão deste estilo", "Reset this style";
+    tint: "Tinta leve do papel de parede", "Light tint from the wallpaper";
+    music: "Cor da capa da música", "Color from the album cover";
+    scenes: "Situações", "Situations";
+    reacts: "Mudar conforme o que eu faço", "Change with what I do";
+    with_window: "Janela maximizada ou encostada", "Window maximized or against it";
+    with_panel: "Iniciar, busca ou notificações", "Start, search or notifications";
+    by_itself: "Automático", "Automatic";
     dressed: "Vestir a barra", "Dress the taskbar";
     give_back: "Devolver a barra do Windows", "Give the Windows taskbar back";
     key_taken: "o atalho Ctrl+Alt+Shift+B já é de outro programa", "another program already uses Ctrl+Alt+Shift+B";

@@ -213,7 +213,53 @@ Segunda rodada (0.3.1): os sete estilos certos nos dois monitores, volta com 0 p
 volta do laço acima de 50 ms com a barra em movimento (uma de 58 ms, parada). O filme da troca terminou antes de ela começar: na tela
 real, a troca em movimento ainda não foi vista quadro a quadro, só no Sandbox.
 
+### A etapa d no Sandbox (30/12/2026, build 26100)
+
+| O quê | Medido |
+|---|---|
+| Maximizar, restaurar, encostar, soltar | Uma troca de estilo em cada passo, e o vidro volta igual (0 ponto diferente) |
+| Janela arrastada pelo título até a barra | Nada muda enquanto está na mão; muda ao soltar |
+| Vinte janelas, quarenta trocas em 4 s | Nenhuma troca de estilo no meio, e o estado certo no fim |
+| Iniciar, busca, notificações, painel rápido | O tom do painel ao abrir e o estilo de volta ao fechar |
+| Cinco papéis de parede nos dois temas | Contraste de 5,4 ou mais no vidro com tinta e de 8,9 ou mais no estilo Cor |
+| Cada estilo em cada situação, nos dois temas | Contraste de 5,6 ou mais |
+| Troca de cor | Perto de 3 s, em passos pequenos |
+| Papel de parede animado sempre com a mesma cena | Nenhuma troca de cor em 23 s; outra cena, uma troca |
+| Vinte músicas em cinco segundos | Quatro trocas, e a última fica |
+| Papel de parede parado, estilo Cor | 0 quadros e 0 ms de processador em 8 s |
+
+**Como o papel de parede é lido:** `PrintWindow` da camada que fica atrás dos ícones (`WorkerW`, ou `Progman`). Traz também o do
+Wallpaper Engine, nos dois monitores, em perto de 60 ms e sem placa de vídeo, mesmo com janelas por cima. Copiar a tela pela
+captura gráfica custava 51 MB e uma placa. Papel de parede animado não avisa quando muda: só nele a leitura se repete, a cada 20 s.
+
+**A queda do Explorer.** Se um programa morre com a janela presa pelo título, e a DLL entra no Explorer outra vez depois disso, o
+Explorer cai em segundos (`0xC000027B` no `Windows.UI.Xaml.dll`). Com a DLL de antes, dez quedas em dez repetições da sequência
+original e uma em duas voltas da bateria `held`. Sem a DLL, ou com ela só dormindo lá, não cai. O conserto: a DLL entra uma vez e fica esperando o
+próximo programa, em vez de entrar de novo. Depois dele, nenhuma queda. Não sei o que o Windows deixa quebrado por dentro.
+
+**A janela que ninguém ouvia (primeira rodada na tela real, 30/12/2026).** Com janela maximizada, o vidro virou fosco uma vez no
+monitor principal e nenhuma no outro. A Soleira só ouvia os movimentos da janela da frente, e a do teste abria sem o foco. O mesmo
+passeio no Sandbox, com as animações do Windows ligadas, repetiu o defeito: 1 de 3. Ouvindo a thread de cada janela com botão na
+barra, 3 de 3. Repetido na tela real às 23:56: 3 de 3 no monitor principal. No em pé a janela da pessoa já estava maximizada, e a
+barra ficou no fosco o tempo todo, como deve.
+
+**Quanto custa ouvir as janelas.** A seta do mouse também é uma janela, e cada passo dela sobre uma que é seguida chega ao laço. No
+Sandbox, sem vidro, em ciclos de processador: zero com o mouse parado, uns 0,5% de um núcleo com ele andando. O custo é a entrega do
+aviso: pular o resto da volta do laço não economizou nada (foi tentado e desfeito). Com vidro há também uma thread do driver da
+NVIDIA dentro do processo, que acorda sozinha de vez em quando (perto de 0,3% de um núcleo): medir no PC com `tools/cost.py`.
+
+**O azul que ninguém escolheu.** Na tela real, o estilo Cor ficou azul no monitor em pé, sobre um papel animado preto e cinza. A
+leitura veio toda preta por um instante, e o programa usou a imagem escolhida no Windows, que fica escondida atrás do animado (o
+matiz dela é o mesmo: -96 graus). Agora, com papel animado, essa imagem não entra na conta, e preto só vale depois de um minuto. O
+Sandbox prova que um preto passageiro não muda a cor; o salto exato para a imagem escondida só apareceu na tela real, e lá o
+conserto ainda não foi visto.
+
+**A barra do Windows só pega o tom do papel de parede quando o tema muda**, não quando o papel muda: foto de referência pede uma
+volta no tema antes (`Fresh`, em `stage.ps1`).
+
 ## Descobertas que mudam as próximas etapas
+- **Entrar no Explorer uma segunda vez é o perigoso.** Uma versão nova da DLL ainda entra de novo num Explorer que já teve a
+  velha: o instalador deve preferir trocar de versão com o Explorer novo (depois de entrar no Windows).
 - **O recorte da barra não aguenta mudar durante o deslize.** O Explorer tira o recorte ao terminar de se esconder, e quem recorta
   enquanto ela volta deixa a bandeja sem ícones. Recortar só com ela parada, e manter uma linha em cada borda.
 - A DLL fica no Explorer até ele reiniciar. O instalador precisa pôr cada versão num arquivo de nome diferente.

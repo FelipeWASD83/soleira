@@ -13,11 +13,30 @@ mod region;
 mod dock;
 mod ground;
 mod overlay;
+mod paper;
+mod play;
 mod picture;
 mod selfie;
 mod shot;
 mod veil;
 mod watch;
+
+/// What each bar has against it now. Only reads.
+fn scene() -> windows::core::Result<()> {
+    use soleira_shell::bars;
+    let list = bars::windows();
+    let t = std::time::Instant::now();
+    bars::windows();
+    println!("asked in {} us, a panel on {:?}, one in the hand {}", t.elapsed().as_micros(), bars::panel(), bars::being_moved());
+    for w in &list {
+        println!("  {w:?}");
+    }
+    for b in bars::all() {
+        let Some(m) = soleira_glass::monitor::all().into_iter().find(|m| m.handle == b.monitor) else { continue };
+        println!("{m:?}: against {}, covered {}", bars::against(&list, &b.rect, bars::Side::of(&b.rect, &m.rect), b.monitor), bars::covered(b.hwnd));
+    }
+    Ok(())
+}
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -30,6 +49,9 @@ fn main() {
         Some("bare") => bare::run(&args[1..]),
         Some("ground") => ground::run(&args[1..]),
         Some("art") => art(&args[1..]),
+        Some("scene") => scene(),
+        Some("play") => play::run(&args[1..]),
+        Some("paper") => paper::run(&args[1..]),
         Some("parts") => parts(),
         Some("apps") => apps(&args[1..]),
         Some("wall") => wall(&args[1..]),

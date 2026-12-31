@@ -4,6 +4,7 @@
 //! `--startup` (with Windows), `--resting` (open, with the taskbar of Windows as it is), `--quit`, `--restore` (gives the
 //! taskbar back now, even if the program is stuck) and
 //! `--style <name> [--monitor <number>|all] [--set color=#102030-#304050,opacity=0.8]`, and
+//! `--when window=frosted,panel=auto,change=off` for what the style becomes with a window against it or a panel open, and
 //! `--icon start=house,files=box,trash=can` for the drawings of the dock (`=windows` goes back).
 #![windows_subsystem = "windows"]
 
@@ -27,8 +28,11 @@ mod effect;
 mod guard;
 mod hand;
 mod ink;
+mod palette;
 mod pane;
+mod scene;
 mod sheet;
+mod song;
 mod start_menu;
 mod style;
 mod tray;
@@ -125,9 +129,22 @@ fn dress(args: &[String]) {
                 "height" => a.height = n,
                 "gap" => a.gap = n,
                 "icons" => a.icons = n,
+                "music" => a.music = (v == "on").then_some(true),
                 "default" => *a = Default::default(),
                 _ => {}
             });
+        }
+    }
+    // an unknown style, as `auto`, is what the program does by itself
+    for m in here.iter().enumerate().filter(|(i, _)| which == "all" || which == i.to_string()).map(|x| x.1) {
+        let Some(l) = c.monitors.get_mut(&m.id) else { continue };
+        for (k, v) in of("--when").iter().flat_map(|s| s.split(',')).filter_map(|x| x.split_once('=')) {
+            match k {
+                "change" => l.steady = v == "off",
+                "window" => l.choose(scene::Scene::Window, style_named(v)),
+                "panel" => l.choose(scene::Scene::Panel, style_named(v)),
+                _ => {}
+            }
         }
     }
     // an unknown drawing, as `windows`, goes back to the icon of Windows
@@ -148,12 +165,15 @@ fn main() {
         Some("--guard") => return guard::run(args.get(1).and_then(|a| a.parse().ok()).unwrap_or(0), args.get(2).is_some_and(|a| a == "1")),
         Some("--restore") => return guard::restore(),
         Some("--quit" | "--sair") => return quit(),
-        Some("--style" | "--monitor" | "--set" | "--icon") => return dress(&args),
+        Some("--style" | "--monitor" | "--set" | "--when" | "--icon") => return dress(&args),
         _ => {}
     }
     // one at a time; the second says hello to the first
-    let _one = unsafe { CreateMutexW(None, true, w!("Local\\Soleira")) };
-    if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
+    let one = unsafe { CreateMutexW(None, true, w!("Local\\Soleira")) };
+    let taken = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
+    // the watcher ended a stuck program and wants this one in its place, but Windows may take seconds to let the old one go
+    let left = || has("--resting") && one.as_ref().is_ok_and(|m| [WAIT_OBJECT_0, WAIT_ABANDONED].contains(&unsafe { WaitForSingleObject(*m, 20_000) }));
+    if taken && !left() {
         if !has("--startup") && !has("--resting") {
             signal(app::SHOW);
         }

@@ -1,5 +1,6 @@
 //! What the person chose, in `~\.soleira\config.json`. Everything in it is data: a value out of the limits is corrected,
 //! a file that cannot be read is put aside, and the program always starts.
+use crate::scene::{Scene, When};
 use crate::style::{Adjust, Style};
 use serde::{Deserialize, Serialize};
 use soleira_glass::monitor::Monitor;
@@ -80,6 +81,12 @@ pub struct Look {
     /// what was changed in each style, so that going back to one finds it as it was left
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub adjust: BTreeMap<String, Adjust>,
+    /// it stays the same whatever the person is doing
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub steady: bool,
+    /// what each style becomes in each scene, when it was not left to the program
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub when: BTreeMap<String, When>,
 }
 
 fn known_style<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Style, D::Error> {
@@ -111,6 +118,14 @@ impl Look {
             self.adjust.remove(&name_of(self.style));
         } else {
             self.adjust.insert(name_of(self.style), a);
+        }
+    }
+    /// What this style becomes in a scene; None leaves it to the program.
+    pub fn choose(&mut self, scene: Scene, to: Option<Style>) {
+        let w = self.when.entry(name_of(self.style)).or_default();
+        w.set(scene, to);
+        if *w == When::default() {
+            self.when.remove(&name_of(self.style));
         }
     }
 }

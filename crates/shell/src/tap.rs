@@ -16,6 +16,8 @@ const MAGIC: u32 = 0x4C4F5331;
 pub const BARE: u32 = 1;
 /// look for backgrounds again: a monitor came, the bar was made again
 pub const SCAN: u32 = 2;
+/// of the piece this program talks to
+const VERSION: u32 = 3;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
@@ -65,6 +67,12 @@ impl Tap {
     pub fn enter(&self, pid: u32, dll: &str) -> Result<()> {
         unsafe {
             self.page.write_volatile(Page { magic: MAGIC, owner: GetCurrentProcessId(), wish: BARE | SCAN, turn: 1, ..Default::default() });
+            // it stays there after its program ends: one that is already inside is called, and nobody enters twice
+            if let Ok(knock) = OpenEventW(EVENT_MODIFY_STATE, false, &HSTRING::from(format!("Local\\Soleira.Tap.Knock.{VERSION}.{pid}"))) {
+                let rang = SetEvent(knock);
+                let _ = CloseHandle(knock);
+                return rang;
+            }
             let xaml = LoadLibraryExW(w!("Windows.UI.Xaml.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32)?;
             let enter: Enter = std::mem::transmute(GetProcAddress(xaml, s!("InitializeXamlDiagnosticsEx")).ok_or_else(|| Error::new(E_FAIL, "no door"))?);
             // each tool of this kind has its own connection, and the first ones may be taken
@@ -88,6 +96,14 @@ impl Tap {
             let _ = SetEvent(self.turn);
             t
         }
+    }
+
+    /// For who ended a stuck program: the backgrounds go back now. The piece would do it by itself, but only when Windows is
+    /// done with the dead one, and with a busy card that takes many seconds. This one has to be made while that program lives:
+    /// the name of the page goes with the last who has it, and a new page is one that the piece does not read.
+    pub fn rescue(&self) -> Option<Page> {
+        let there = self.look().magic == MAGIC && self.look().alive != 0;
+        there.then(|| self.answer(self.ask(0), Duration::from_millis(1500))).flatten()
     }
 
     /// Waits until a turn is done. The first one, the one of [`Tap::enter`], is 1.

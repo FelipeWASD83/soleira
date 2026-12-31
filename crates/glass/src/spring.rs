@@ -21,6 +21,10 @@ impl Spring {
         self.eps = eps;
         self
     }
+    /// Goes on from where it is, slower or faster.
+    pub fn pace(&mut self, response: f32) {
+        self.response = response;
+    }
     pub fn jump(&mut self, x: f32) {
         self.x = x;
         self.to = x;

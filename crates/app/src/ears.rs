@@ -1,4 +1,5 @@
 //! What Windows tells: nobody here asks again and again. Everything becomes an [`Event`] in one line.
+use crate::palette::Palette;
 use crate::tray::Choice;
 use soleira_glass::card::Card;
 use soleira_glass::eye::Eye;
@@ -66,6 +67,14 @@ pub enum Event {
     /// whether the bars hide themselves, and whether they did before we asked
     Hides(bool),
     WasHiding(bool),
+    /// a window was moved, maximized, minimized, or went to another desktop
+    Placed,
+    /// the wallpaper may be another
+    Paper,
+    /// the colors of the wallpaper in each monitor that was asked about, and whether it is one that moves
+    Papers(Vec<(isize, Option<Palette>)>, bool),
+    /// the colors of the cover of what is playing
+    Song(Option<Palette>),
 }
 
 /// For the other threads: says something and wakes the main one.
@@ -84,6 +93,9 @@ impl Mouth {
 thread_local! {
     static HEARD: RefCell<Vec<Event>> = const { RefCell::new(vec![]) };
     static TOLD: Cell<(u32, u32)> = const { Cell::new((0, 0)) };
+    /// the threads whose windows are heard when they move: the ones with a button on the bar. The pointer is a window too,
+    /// and hearing everybody would wake the program each time the mouse moves
+    static FOLLOWED: RefCell<Vec<(u32, HWINEVENTHOOK)>> = const { RefCell::new(vec![]) };
     static AWAKE: Cell<(bool, bool)> = const { Cell::new((true, true)) };
 }
 fn hear(e: Event) {
@@ -99,13 +111,48 @@ pub struct Ears {
     pub hwnd: HWND,
     from: Receiver<Event>,
     pub mouth: Mouth,
-    order: [HWINEVENTHOOK; 2],
+    order: [HWINEVENTHOOK; 5],
     /// only of the Explorer that owns the bars
     shell: Vec<HWINEVENTHOOK>,
 }
 
-unsafe extern "system" fn order(_: HWINEVENTHOOK, _: u32, _: HWND, _: i32, _: i32, _: u32, _: u32) {
+unsafe extern "system" fn order(_: HWINEVENTHOOK, event: u32, h: HWND, _: i32, _: i32, _: u32, _: u32) {
+    if event == EVENT_SYSTEM_FOREGROUND {
+        // it may be too new to be known
+        follow(unsafe { GetWindowThreadProcessId(h, None) });
+    }
     hear(Event::Order);
+}
+unsafe extern "system" fn placed(_: HWINEVENTHOOK, _: u32, h: HWND, object: i32, child: i32, _: u32, _: u32) {
+    if object == OBJID_WINDOW.0 && child == 0 && !h.is_invalid() && unsafe { GetAncestor(h, GA_ROOT) } == h {
+        hear(Event::Placed);
+    }
+}
+/// True when it was not followed yet.
+fn follow(thread: u32) -> bool {
+    FOLLOWED.with_borrow_mut(|all| {
+        if thread == 0 || all.iter().any(|x| x.0 == thread) {
+            return false;
+        }
+        let hook = unsafe { SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, None, Some(placed), 0, thread, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS) };
+        if !hook.is_invalid() {
+            all.push((thread, hook));
+        }
+        !hook.is_invalid()
+    })
+}
+/// Follows the windows of these threads and of no other. True when some is new: it may have moved before anybody heard.
+pub fn follow_only(threads: &[u32]) -> bool {
+    FOLLOWED.with_borrow_mut(|all| {
+        all.retain(|(t, hook)| {
+            let stays = threads.contains(t);
+            if !stays {
+                let _ = unsafe { UnhookWinEvent(*hook) };
+            }
+            stays
+        })
+    });
+    threads.iter().fold(false, |new, t| follow(*t) | new)
 }
 unsafe extern "system" fn shell(_: HWINEVENTHOOK, event: u32, h: HWND, object: i32, _: i32, _: u32, _: u32) {
     if event == EVENT_OBJECT_FOCUS {
@@ -129,6 +176,7 @@ unsafe extern "system" fn message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) ->
     };
     match msg {
         WM_DISPLAYCHANGE | WM_DPICHANGED => hear(Event::Display),
+        WM_SETTINGCHANGE if w.0 as u32 == SPI_SETDESKWALLPAPER.0 => hear(Event::Paper),
         WM_SETTINGCHANGE | WM_DWMCOLORIZATIONCOLORCHANGED | WM_THEMECHANGED => hear(Event::Setting),
         WM_WTSSESSION_CHANGE => match w.0 as u32 {
             WTS_SESSION_LOCK => awake(None, Some(false)),
@@ -177,8 +225,14 @@ impl Ears {
             let _ = RegisterShellHookWindow(hwnd);
             let _ = WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION);
             let _ = RegisterPowerSettingNotification(HANDLE(hwnd.0), &GUID_CONSOLE_DISPLAY_STATE, DEVICE_NOTIFY_WINDOW_HANDLE);
-            let hook = |e| SetWinEventHook(e, e, None, Some(order), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
-            let order = [hook(EVENT_OBJECT_REORDER), hook(EVENT_SYSTEM_FOREGROUND)];
+            let hook = |a, b, f| SetWinEventHook(a, b, None, Some(f), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+            let order = [
+                hook(EVENT_OBJECT_REORDER, EVENT_OBJECT_REORDER, order as _),
+                hook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, order as _),
+                hook(EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZEEND, placed as _),
+                hook(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND, placed as _),
+                hook(EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED, placed as _),
+            ];
             let (to, from) = channel();
             Ok(Ears { hwnd, from, mouth: Mouth { to, hwnd: hwnd.0 as isize }, order, shell: vec![] })
         }
@@ -208,6 +262,7 @@ pub fn pump() {
 impl Drop for Ears {
     fn drop(&mut self) {
         self.deaf();
+        follow_only(&[]);
         for h in self.order {
             let _ = unsafe { UnhookWinEvent(h) };
         }

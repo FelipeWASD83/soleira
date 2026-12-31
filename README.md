@@ -19,8 +19,11 @@ Soleira.exe --style color --monitor 0 --set color=#10182f-#5b2350,opacity=0.9
 ```
 
 Estilos: `transparent`, `frosted`, `color`, `floating-glass`, `floating-frosted`, `islands-glass`, `islands-frosted`,
-`dock-glass`, `dock-frosted`. Ajustes: `color`, `opacity`, `blur`, `refraction`, `corners`, `height`, `gap`, `icons` (tamanho dos
+`dock-glass`, `dock-frosted`. Ajustes: `color` (uma cor, duas com traço, ou `wallpaper`), `music` (`on` pega a cor da capa), `opacity`, `blur`, `refraction`, `corners`, `height`, `gap`, `icons` (tamanho dos
 ícones da doca) e `default`, que volta ao padrão.
+
+Com uma janela encostada na barra ou um painel aberto o estilo muda sozinho. Para escolher ou desligar:
+`Soleira.exe --when window=frosted,panel=auto`, `--when change=off`.
 
 Os três ícones do Windows na doca trocam de desenho: `Soleira.exe --icon start=house,files=box,trash=can`, e `=windows` devolve.
 

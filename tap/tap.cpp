@@ -18,7 +18,6 @@
 #include <winrt/Windows.UI.Xaml.Media.h>
 #include <winrt/Windows.UI.Xaml.Shapes.h>
 #include <atomic>
-#include <chrono>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -31,7 +30,7 @@ using namespace soleira;
 
 // {6D7E2B54-0C3A-4B0E-9C41-5A1E5F0B7A21}
 static constexpr CLSID ME = {0x6d7e2b54, 0x0c3a, 0x4b0e, {0x9c, 0x41, 0x5a, 0x1e, 0x5f, 0x0b, 0x7a, 0x21}};
-static constexpr uint32_t VERSION = 2;
+static constexpr uint32_t VERSION = 3;
 
 #ifdef SOLEIRA_TEST
 static constexpr wchar_t PARENT[] = L"Windows.UI.Xaml.Controls.ContentControl"; // the stand-in has no taskbar classes
@@ -182,14 +181,16 @@ static void whole() {
     }, 0);
 }
 
-static std::timed_mutex chair;
+// The page of the program that is there now. The one of the program before stays mapped: another thread may still be
+// writing on it, and it is only one page.
+static Page* open() {
+    winrt::handle map{OpenFileMappingW(FILE_MAP_READ | FILE_MAP_WRITE, false, PAGE)};
+    auto view = map ? (Page*)MapViewOfFile(map.get(), FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, sizeof(Page)) : nullptr;
+    return view && view->magic == MAGIC ? view : nullptr;
+}
 
-static void serve(winrt::com_ptr<IXamlDiagnostics> tools, Page* mine) noexcept try {
-    // one at a time: a program that fell and came back waits for the piece to finish undoing what the old one asked
-    std::unique_lock seat(chair, std::chrono::seconds(4));
-    if (!seat) return;
-    if (auto old = std::exchange(page, mine)) UnmapViewOfFile(old);
-    winrt::init_apartment(winrt::apartment_type::multi_threaded);
+// One program, from when it asks until it ends.
+static void serve(winrt::com_ptr<IXamlDiagnostics> const& tools) noexcept try {
     winrt::handle turn{OpenEventW(SYNCHRONIZE, false, TURN)}, done{OpenEventW(EVENT_MODIFY_STATE, false, DONE)};
     winrt::handle owner{OpenProcess(SYNCHRONIZE, false, page->owner)};
     if (!turn || !done || !owner) return;
@@ -225,17 +226,36 @@ static void serve(winrt::com_ptr<IXamlDiagnostics> tools, Page* mine) noexcept t
     oops();
 }
 
+static std::atomic<bool> taken{false};
+
+// The piece enters an Explorer once and stays, asleep between one program and the next. Entering again is what must not
+// happen: with a window of its own left broken (the program of a window that was in the hand of the mouse ended), the
+// Explorer falls when somebody enters a second time, and only then.
+static void live(winrt::com_ptr<IXamlDiagnostics> tools) noexcept try {
+    if (taken.exchange(true)) return;
+    winrt::init_apartment(winrt::apartment_type::multi_threaded);
+    wchar_t name[64];
+    swprintf_s(name, KNOCK, VERSION, GetCurrentProcessId());
+    winrt::handle knock{CreateEventW(nullptr, false, false, name)};
+    do {
+        if (auto mine = open()) {
+            page = mine;
+            serve(tools);
+        }
+    } while (knock && WaitForSingleObject(knock.get(), INFINITE) == WAIT_OBJECT_0);
+    taken = false;
+} catch (...) {
+    taken = false;
+    oops();
+}
+
 struct Tap : winrt::implements<Tap, IObjectWithSite, winrt::non_agile> {
     winrt::com_ptr<IUnknown> site;
     HRESULT STDMETHODCALLTYPE SetSite(IUnknown* s) noexcept override try {
         site.copy_from(s);
         if (!s) return S_OK;
         auto tools = site.as<IXamlDiagnostics>();
-        winrt::handle map{OpenFileMappingW(FILE_MAP_READ | FILE_MAP_WRITE, false, PAGE)};
-        if (!map) return S_OK;
-        auto view = (Page*)MapViewOfFile(map.get(), FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, sizeof(Page));
-        if (!view || view->magic != MAGIC) return S_OK;
-        std::thread(serve, tools, view).detach();
+        std::thread(live, tools).detach();
         return S_OK;
     } catch (...) {
         return S_OK;

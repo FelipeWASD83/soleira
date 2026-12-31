@@ -1,6 +1,6 @@
 //! Which taskbars there are, where, and whether something lies over them.
 use windows::Win32::Foundation::*;
-use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
+use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{HMONITOR, MONITOR_DEFAULTTONEAREST, MonitorFromWindow};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::*;
@@ -151,6 +151,61 @@ pub fn covered(bar: HWND) -> bool {
     rect(bar).is_none() || hider(bar).is_some()
 }
 
+/// A window that somebody works in, as far as a bar cares.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Near {
+    /// what is seen of it, without the invisible frame that takes the mouse
+    pub rect: RECT,
+    pub maximized: bool,
+    pub monitor: HMONITOR,
+    /// the thread it lives in
+    pub thread: u32,
+}
+/// The windows that could be against a bar: with a button on it, and not minimized.
+pub fn windows() -> Vec<Near> {
+    unsafe extern "system" fn each(h: HWND, l: LPARAM) -> BOOL {
+        let list = unsafe { &mut *(l.0 as *mut Vec<Near>) };
+        let through = unsafe { GetWindowLongPtrW(h, GWL_EXSTYLE) } as u32 & WS_EX_TRANSPARENT.0 != 0;
+        if !through && !unsafe { IsIconic(h) }.as_bool() && crate::apps::has_button(h) && crate::apps::process_of(h.0 as isize) != std::process::id() {
+            let mut r = RECT::default();
+            let seen = unsafe { DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &mut r as *mut _ as _, size_of::<RECT>() as u32) }.is_ok();
+            if let Some(rect) = if seen { Some(r) } else { rect(h) } {
+                list.push(Near { rect, maximized: unsafe { IsZoomed(h) }.as_bool(), monitor: unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) }, thread: unsafe { GetWindowThreadProcessId(h, None) } });
+            }
+        }
+        TRUE
+    }
+    let mut all: Vec<Near> = vec![];
+    let _ = unsafe { EnumWindows(Some(each), LPARAM(&mut all as *mut _ as isize)) };
+    all
+}
+/// Whether one of them is maximized where the bar is, or touches it. `bar` is where it is when it does not hide.
+pub fn against(list: &[Near], bar: &RECT, side: Side, monitor: HMONITOR) -> bool {
+    const CLOSE: i32 = 3;
+    list.iter().any(|w| {
+        let r = &w.rect;
+        let along = if side.upright() { r.top < bar.bottom && r.bottom > bar.top } else { r.left < bar.right && r.right > bar.left };
+        let reaches = match side {
+            Side::Bottom => r.bottom >= bar.top - CLOSE && r.top < bar.top,
+            Side::Top => r.top <= bar.bottom + CLOSE && r.bottom > bar.bottom,
+            Side::Left => r.left <= bar.right + CLOSE && r.right > bar.right,
+            Side::Right => r.right >= bar.left - CLOSE && r.left < bar.left,
+        };
+        w.maximized && w.monitor == monitor || along && reaches
+    })
+}
+/// Somebody is holding a window by its title or its edge.
+pub fn being_moved() -> bool {
+    let mut g = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+    unsafe { GetGUIThreadInfo(0, &mut g) }.is_ok() && g.flags.contains(GUI_INMOVESIZE)
+}
+/// Where Start, search or a panel of the corner is open. They take the keyboard, and the notices that only pass by do not.
+pub fn panel() -> Option<HMONITOR> {
+    let h = unsafe { GetForegroundWindow() };
+    let open = !h.is_invalid() && unsafe { IsWindowVisible(h) }.as_bool() && !cloaked(h) && of_the_shell(h);
+    open.then(|| unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) })
+}
+
 /// A window near the bar forbids captures (a film, a password manager): the glass would see black there.
 pub fn secret_near(place: &RECT) -> bool {
     over(place, None, |h, _| {
@@ -162,6 +217,21 @@ pub fn secret_near(place: &RECT) -> bool {
 #[cfg(test)]
 mod test {
     use super::*;
+
+    #[test]
+    fn a_window_against_the_bar() {
+        let (bar, here, there) = (RECT { left: 0, top: 1380, right: 3440, bottom: 1440 }, HMONITOR(1 as _), HMONITOR(2 as _));
+        let on = |l, t, r, b, maximized, monitor| against(&[Near { rect: RECT { left: l, top: t, right: r, bottom: b }, maximized, monitor, thread: 0 }], &bar, Side::Bottom, here);
+        assert!(on(0, 0, 3440, 1380, true, here));
+        // snapped to a side, and pushed under the bar
+        assert!(on(1720, 0, 3440, 1380, false, here) && on(100, 900, 800, 1420, false, here));
+        assert!(!on(100, 100, 800, 1370, false, here));
+        // maximized on the other monitor, that begins where this one ends
+        assert!(!on(-1080, -231, 0, 1641, true, there));
+        // a window under everything is not against it
+        assert!(!on(100, 1400, 800, 1500, false, here));
+        assert!(!against(&[], &bar, Side::Bottom, here));
+    }
 
     #[test]
     fn the_side_is_seen_even_while_the_bar_hides() {

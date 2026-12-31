@@ -3,26 +3,32 @@ use crate::around;
 use crate::card;
 use crate::config::{Brake, Config, name_of};
 use crate::desk::Desk;
-use crate::dress::Dress;
+use crate::dress::{Dress, home};
 use crate::ears::{Ears, Event, pump};
 use crate::guard;
-use crate::style::{Around, Color, Style};
+use crate::palette::Palette;
+use crate::scene::{Scene, Settle, worn};
+use crate::song::Song;
+use crate::style::{Around, Color, OWN, Style};
 use crate::tray::{Choice, Facts, Seat, Tray};
 use crate::words::Lang;
 use soleira_glass::card::Card;
 use soleira_glass::gpu::lost;
 use soleira_glass::monitor::{self, Monitor};
-use soleira_shell::bars;
+use soleira_shell::bars::{self, Bar, Side};
 use crate::works::Job;
 use soleira_shell::jump::Jump;
+use soleira_shell::paper;
 use soleira_shell::parts::{self, Parts};
 use soleira_shell::tap::{BARE, SCAN, Tap};
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 use windows::Foundation::TypedEventHandler;
 use windows::Graphics::Display::DisplayInformation;
 use windows::System::DispatcherQueueController;
 use windows::UI::Composition::Compositor;
 use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Gdi::HMONITOR;
 use windows::Win32::System::Com::*;
 use windows::Win32::System::Ole::OleInitialize;
 use windows::Win32::System::Threading::*;
@@ -51,6 +57,13 @@ const LOSE: PCWSTR = w!("Local\\Soleira.Lose");
 const LULL: u64 = 180;
 /// How long a dock takes to go away when the bar of Windows comes back.
 const LEAVE: Duration = Duration::from_millis(130);
+/// Between two looks at a wallpaper that moves, in milliseconds. One that does not move is looked at only when it changes.
+const PAPER: u64 = 20_000;
+/// A wallpaper that moves came black: when to look again, and for how long it has to be black to be believed.
+const AGAIN: u64 = 5_000;
+const BLACK: Duration = Duration::from_secs(60);
+/// How often a color that changes slowly is drawn.
+const FADE: f32 = 30.0;
 /// The diary tells of what takes longer than this.
 const SLOW: Duration = Duration::from_millis(50);
 
@@ -82,6 +95,20 @@ pub enum Later {
     Again,
     /// the dresses that were taken off go away
     Shed,
+    /// what the person is doing on each monitor
+    Scene,
+    /// the colors of the wallpaper
+    Paper,
+}
+
+fn scene_of(bar: &Bar, m: &Monitor, list: &[bars::Near], panel: Option<HMONITOR>) -> Scene {
+    if panel == Some(m.handle) {
+        Scene::Panel
+    } else if bars::against(list, &home(&bar.rect, &m.rect), Side::of(&bar.rect, &m.rect), m.handle) {
+        Scene::Window
+    } else {
+        Scene::Free
+    }
 }
 
 /// The piece inside the Explorer.
@@ -103,6 +130,8 @@ pub struct App {
     tray: Tray,
     tap: Tap,
     piece: Piece,
+    /// the Explorer that the piece was put into
+    entered: Option<u32>,
     /// how many times in a row the bar was not what is known
     strange: u32,
     explorer: Option<(u32, HANDLE)>,
@@ -111,6 +140,20 @@ pub struct App {
     leaving: Vec<Dress>,
     monitors: Vec<Monitor>,
     colors: Vec<DisplayInformation>,
+    /// what is going on over each bar
+    scenes: HashMap<isize, Settle>,
+    papers: HashMap<isize, Palette>,
+    /// since when a wallpaper that moves comes black, or does not come
+    blank: HashMap<isize, Instant>,
+    /// somebody went to look at the wallpaper, and when
+    painting: Option<Instant>,
+    /// some style wears the colors of the wallpaper
+    wanted: bool,
+    /// Windows tells when the wallpaper changes
+    papered: bool,
+    /// listens to what is playing, only while some style wants it
+    player: Option<Song>,
+    song: Option<Palette>,
     cards: Vec<Card>,
     /// the ones that a thread is making ready
     coming: Vec<LUID>,
@@ -152,6 +195,7 @@ impl App {
                 tray,
                 tap: Tap::new()?,
                 piece: Piece::Out,
+                entered: None,
                 strange: 0,
                 explorer: None,
                 guard: None,
@@ -159,6 +203,14 @@ impl App {
                 leaving: vec![],
                 monitors: vec![],
                 colors: vec![],
+                scenes: HashMap::new(),
+                papers: HashMap::new(),
+                blank: HashMap::new(),
+                painting: None,
+                wanted: false,
+                papered: false,
+                player: None,
+                song: None,
                 cards: vec![],
                 coming: vec![],
                 around: around::look(),
@@ -240,6 +292,8 @@ impl App {
         self.give_back();
         self.dresses.clear();
         self.cards.clear();
+        self.scenes.clear();
+        (self.player, self.song) = (None, None);
         self.later.clear();
         if let Some(mut g) = self.guard.take() {
             let _ = g.kill();
@@ -252,7 +306,7 @@ impl App {
         let at = Instant::now() + Duration::from_millis(ms);
         match self.later.iter_mut().find(|x| x.0 == what) {
             // the glass is asked for as soon as the first one can have it; the others wait for the noise to end
-            Some(x) if matches!(what, Later::Glass | Later::Buttons | Later::Census) => x.1 = x.1.min(at),
+            Some(x) if matches!(what, Later::Glass | Later::Buttons | Later::Census | Later::Scene | Later::Paper) => x.1 = x.1.min(at),
             Some(x) => x.1 = at,
             None => self.later.push((what, at)),
         }
@@ -285,10 +339,18 @@ impl App {
         self.follow_colors();
         let mut old = std::mem::take(&mut self.dresses);
         let mut fresh = false;
+        self.papers.retain(|h, _| self.monitors.iter().any(|m| m.handle.0 as isize == *h));
+        self.blank.retain(|h, _| self.monitors.iter().any(|m| m.handle.0 as isize == *h));
         for bar in bars::all() {
             let Some(m) = self.monitors.iter().find(|m| m.handle == bar.monitor).cloned() else { continue };
+            let scene = self.scenes.entry(bar.hwnd.0 as isize).or_insert_with(|| {
+                let first = scene_of(&bar, &m, &bars::windows(), bars::panel());
+                log(&format!("{}: {first:?}", m.name));
+                Settle::now(first)
+            }).now;
             let look = self.config.look_of(&m, &self.monitors);
-            let (style, adjust) = (look.style, look.adjusted());
+            let (style, adjust) = worn(&look, scene, self.around.light);
+            let around = self.around_of(&m);
             let known = old.iter().position(|d| d.bar.hwnd == bar.hwnd);
             let mut dress = match known {
                 Some(i) if old[i].fits(&bar, &m, &self.around, style) => {
@@ -296,10 +358,10 @@ impl App {
                     if d.bar.rect != bar.rect {
                         d.follow(bar.rect);
                     }
-                    d.wear(style, adjust, self.around);
+                    d.wear(style, adjust, around);
                     d
                 }
-                _ => match Dress::new(&self.comp, bar, &m, style, adjust, self.around) {
+                _ => match Dress::new(&self.comp, bar, &m, style, adjust, around) {
                     Ok(mut d) => {
                         fresh = true;
                         log(&format!("dressed {m:?} side {:?} with {}", d.side, name_of(style)));
@@ -351,7 +413,143 @@ impl App {
         }
         self.ask_bar();
         self.after(Later::Order, 0);
+        // it may have been told to change with what goes on only now
+        self.after(Later::Scene, 0);
+        self.follow_sources();
         self.tell();
+    }
+
+    // ------------------------------------------------------------------------------- what goes on, and the colors
+
+    /// Windows as it is, with the colors of one monitor.
+    fn around_of(&self, m: &Monitor) -> Around {
+        let light = self.around.light;
+        Around { paper: self.papers.get(&(m.handle.0 as isize)).map(|p| p.pair(light)), song: self.song.map(|p| p.pair(light)), ..self.around }
+    }
+    /// The same bars, in what they should be wearing now.
+    fn change(&mut self) {
+        for i in 0..self.dresses.len() {
+            let m = self.dresses[i].monitor.clone();
+            let scene = self.scenes.get(&(self.dresses[i].bar.hwnd.0 as isize)).map_or(Scene::Free, |s| s.now);
+            let (style, adjust) = worn(&self.config.look_of(&m, &self.monitors), scene, self.around.light);
+            let around = self.around_of(&m);
+            self.dresses[i].wear(style, adjust, around);
+        }
+    }
+    /// Is something against a bar? It is believed after it lasts, and never while a window is in the hand of somebody.
+    fn scene(&mut self) {
+        // a look that does not change has nothing to look for
+        let moves: Vec<bool> = self.dresses.iter().map(|d| !d.covered && !self.config.look_of(&d.monitor, &self.monitors).steady).collect();
+        if !moves.contains(&true) {
+            crate::ears::follow_only(&[]);
+            return;
+        }
+        let (now, list, panel, held) = (Instant::now(), bars::windows(), bars::panel(), bars::being_moved());
+        if crate::ears::follow_only(&list.iter().map(|w| w.thread).collect::<Vec<_>>()) {
+            self.after(Later::Scene, 60);
+        }
+        let mut changed = false;
+        let mut next: Option<Duration> = held.then_some(Duration::from_millis(400));
+        for (d, _) in self.dresses.iter().zip(moves).filter(|x| x.1) {
+            let seen = scene_of(&d.bar, &d.monitor, &list, panel);
+            let settle = self.scenes.entry(d.bar.hwnd.0 as isize).or_default();
+            if held && seen != Scene::Panel && settle.now != Scene::Panel {
+                continue;
+            }
+            if settle.see(seen, now) {
+                changed = true;
+                log(&format!("{}: {seen:?}", d.monitor.name));
+            }
+            next = [next, settle.wait(now)].into_iter().flatten().min();
+        }
+        if changed {
+            self.change();
+        }
+        if let Some(t) = next {
+            self.after(Later::Scene, t.as_millis() as u64 + 1);
+        }
+    }
+    /// The wallpaper and the music are followed only while some style wears them.
+    fn follow_sources(&mut self) {
+        let looks: Vec<_> = self.monitors.clone().iter().filter(|_| !self.dresses.is_empty()).map(|m| self.config.look_of(m, &self.monitors)).collect();
+        let worn: Vec<_> = looks.iter().flat_map(|l| [Scene::Free, Scene::Window, Scene::Panel].map(|s| worn(l, s, false))).collect();
+        self.wanted = worn.iter().any(|(s, a)| a.color.or((*s == Style::Color).then_some(OWN)) == Some(Color::Wallpaper));
+        if self.wanted {
+            if !self.papered {
+                self.papered = true;
+                let mouth = self.ears.mouth.clone();
+                paper::watch(move || {
+                    mouth.say(Event::Paper);
+                    true
+                });
+            }
+            if self.monitors.iter().any(|m| !self.papers.contains_key(&(m.handle.0 as isize))) {
+                self.after(Later::Paper, 0);
+            }
+        } else {
+            self.papers.clear();
+            self.later.retain(|x| x.0 != Later::Paper);
+        }
+        let music = worn.iter().any(|(_, a)| a.music == Some(true));
+        if !music {
+            (self.player, self.song) = (None, None);
+        } else if self.player.is_none() {
+            self.player = Some(Song::new(self.ears.mouth.clone()));
+        }
+    }
+    /// Reading the wallpaper takes some frames, and waits for the Explorer: on a thread.
+    fn ask_paper(&mut self) {
+        if self.painting.is_some_and(|t| t.elapsed() < Duration::from_secs(30)) {
+            return self.after(Later::Paper, 500);
+        }
+        // nobody would see the change: when the bar is back, it is asked again
+        let places: Vec<(isize, RECT)> = self.dresses.iter().filter(|d| !d.covered).map(|d| (d.monitor.handle.0 as isize, d.monitor.rect)).collect();
+        if places.is_empty() {
+            return;
+        }
+        self.painting = Some(Instant::now());
+        let mouth = self.ears.mouth.clone();
+        std::thread::spawn(move || unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            let (all, moves) = paper::look(&places.iter().map(|p| p.1).collect::<Vec<_>>());
+            mouth.say(Event::Papers(places.iter().zip(all).map(|(p, points)| (p.0, Palette::of(&points))).collect(), moves));
+            CoUninitialize();
+        });
+    }
+    fn painted(&mut self, all: Vec<(isize, Option<Palette>)>, moves: bool) {
+        if let Some(t) = self.painting.take() {
+            log(&format!("the wallpaper was read in {} ms, it moves: {moves}", t.elapsed().as_millis()));
+        }
+        if !self.wanted {
+            return;
+        }
+        let (mut changed, mut again) = (false, false);
+        for (m, p) in all {
+            if moves && p.as_ref().is_none_or(Palette::blank) {
+                let since = *self.blank.entry(m).or_insert_with(Instant::now);
+                if since.elapsed() < BLACK {
+                    again = true;
+                    if self.papers.contains_key(&m) {
+                        continue;
+                    }
+                }
+            } else {
+                self.blank.remove(&m);
+            }
+            let Some(p) = p else { continue };
+            // a sea that moves is always the same sea
+            if self.papers.get(&m).is_none_or(|old| old.differs(&p)) {
+                log(&format!("colors of the wallpaper: {p:?}"));
+                self.papers.insert(m, p);
+                changed = true;
+            }
+        }
+        if changed {
+            self.change();
+        }
+        if moves {
+            self.after(Later::Paper, if again { AGAIN } else { PAPER });
+        }
     }
 
     /// HDR turned on or off, or the light of white changed: only this one tells.
@@ -381,6 +579,7 @@ impl App {
             let _ = unsafe { CloseHandle(h) };
             self.ears.deaf();
             self.dresses.clear();
+            self.scenes.clear();
             self.desk.forget_bars();
         }
         self.piece = Piece::Out;
@@ -392,9 +591,11 @@ impl App {
             return self.after(Later::Tap, 700);
         }
         let Some((pid, _)) = self.explorer else { return };
-        let (tap, mouth, inside) = (self.tap, self.ears.mouth.clone(), self.piece == Piece::In && self.tap.look().alive != 0);
+        let (tap, mouth, inside) = (self.tap, self.ears.mouth.clone(), self.entered == Some(pid) && self.tap.look().alive != 0);
         let dll = std::env::current_exe().unwrap_or_default().with_file_name("soleira_tap.dll").to_string_lossy().into_owned();
         self.piece = Piece::Asked(Instant::now());
+        // one that is there and only took long is asked again, and nobody knocks while it is awake
+        self.entered = Some(pid);
         std::thread::spawn(move || {
             let turn = if inside {
                 tap.ask(BARE | SCAN)
@@ -482,12 +683,14 @@ impl App {
     fn order(&mut self) {
         let awake = self.awake;
         let mut turned = None;
+        let mut woke = false;
         for d in &mut self.dresses {
             d.keep_place();
             let covered = !awake || d.gone() || bars::covered(d.bar.hwnd);
             let secret = d.style.glass() && !covered && bars::secret_near(&d.place());
             if covered != d.covered {
                 turned = Some(d.gone());
+                woke |= !covered;
                 log(&format!("{}: {}", d.monitor.name, if covered { "covered, asleep" } else { "awake" }));
                 if covered && crate::noisy() {
                     log(&format!("over it: {}, gone {}, awake {awake}", bars::cover(d.bar.hwnd), d.gone()));
@@ -495,6 +698,12 @@ impl App {
             }
             let gpu = self.cards.iter().map(|c| &c.gpu).find(|g| g.luid == d.monitor.luid);
             d.attend(gpu, covered, secret, &self.ears.mouth);
+        }
+        if woke {
+            self.after(Later::Scene, 0);
+            if self.wanted {
+                self.after(Later::Paper, 300);
+            }
         }
         match turned {
             Some(true) => self.cut_again(),
@@ -509,7 +718,7 @@ impl App {
         let mut next: Option<Instant> = None;
         // opening the eyes takes tens of milliseconds, the length of many frames: never while something moves. The loop comes back
         // here when all is still.
-        let still = !self.dresses.iter().any(|d| d.moving() && !d.covered);
+        let still = !self.dresses.iter().any(|d| d.moving() && !d.fading && !d.covered);
         for d in &mut self.dresses {
             if d.lacks_glass() {
                 let luid = d.monitor.luid;
@@ -546,7 +755,7 @@ impl App {
             let a = l.adjusted();
             let name = if m.label.is_empty() { self.lang.monitor() } else { &m.label };
             let label = if m.main { format!("{name} ({})", self.lang.main_monitor()) } else { name.to_string() };
-            Some((!m.main, Seat { id: m.id.clone(), label, style: l.style, color: a.color.unwrap_or(Color::Windows), changed: !a.untouched() }))
+            Some((!m.main, Seat { id: m.id.clone(), label, style: l.style, color: a.color, music: a.music == Some(true), changed: !a.untouched(), steady: l.steady, when: l.when.get(&name_of(l.style)).copied().unwrap_or_default() }))
         }).collect::<Vec<_>>() };
         let mut seats = seats;
         seats.sort_by_key(|s| s.0);
@@ -580,8 +789,12 @@ impl App {
             Choice::Style(id, s) => look(&mut self.config, &id, &|l| l.style = s),
             Choice::Color(id, c) => look(&mut self.config, &id, &|l| {
                 l.style = Style::Color;
-                l.change(|a| a.color = (c != Color::Windows).then_some(c));
+                l.change(|a| a.color = (c != OWN).then_some(c));
             }),
+            Choice::Tint(id, on) => look(&mut self.config, &id, &|l| l.change(|a| a.color = on.then_some(Color::Wallpaper))),
+            Choice::Music(id, on) => look(&mut self.config, &id, &|l| l.change(|a| a.music = on.then_some(true))),
+            Choice::Steady(id, on) => look(&mut self.config, &id, &|l| l.steady = on),
+            Choice::When(id, scene, to) => look(&mut self.config, &id, &|l| l.choose(scene, to)),
             Choice::Default(id) => look(&mut self.config, &id, &|l| l.change(|a| *a = Default::default())),
         }
         self.config.save();
@@ -608,11 +821,27 @@ impl App {
                 self.after(Later::Census, 30);
                 self.lull = LULL;
                 self.look_soon();
+                self.after(Later::Scene, 20);
             }
+            Event::Placed => self.after(Later::Scene, 60),
+            // it changes with an animation of its own: read when that is over
+            Event::Paper => {
+                if self.wanted {
+                    self.after(Later::Paper, 1500);
+                }
+            }
+            Event::Papers(all, moves) => self.painted(all, moves),
+            Event::Song(p) if self.player.is_some() => {
+                log(&format!("colors of what is playing: {p:?}"));
+                self.song = p;
+                self.change();
+            }
+            Event::Song(_) => {}
             Event::Buttons => self.look_soon(),
             Event::Order => {
                 self.dresses.iter().for_each(Dress::keep_place);
                 self.focus_left();
+                self.after(Later::Scene, 20);
                 if !self.later.iter().any(|x| x.0 == Later::Order) {
                     self.after(Later::Order, 60);
                 }
@@ -742,6 +971,8 @@ impl App {
                     }
                 }
                 Later::Shed => self.leaving.clear(),
+                Later::Scene => self.scene(),
+                Later::Paper => self.ask_paper(),
                 Later::Again => {
                     self.cut_again();
                     self.nudge();
@@ -776,7 +1007,8 @@ impl App {
                 last = Instant::now();
             }
             if moving {
-                let hertz = self.dresses.iter().filter(|d| d.moving()).map(|d| d.monitor.hertz).fold(60.0, f32::max);
+                let whole = self.dresses.iter().any(|d| d.moving() && !d.fading && !d.covered) || self.desk.sheet_moving();
+                let hertz = if whole { self.dresses.iter().filter(|d| d.moving()).map(|d| d.monitor.hertz).fold(60.0, f32::max) } else { FADE };
                 let _ = unsafe { SetWaitableTimer(self.timer, &(-(1e7 / hertz.min(250.0)) as i64), 0, None, None, false) };
             }
             ticking = moving;

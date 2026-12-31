@@ -6,5 +6,6 @@ pub mod bars;
 pub mod cut;
 pub mod icon;
 pub mod jump;
+pub mod paper;
 pub mod parts;
 pub mod tap;

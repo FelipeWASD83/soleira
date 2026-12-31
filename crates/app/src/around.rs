@@ -22,6 +22,8 @@ pub fn look() -> Around {
         light: number(HKEY_CURRENT_USER, personal, w!("SystemUsesLightTheme")) == Some(1),
         solid: number(HKEY_CURRENT_USER, personal, w!("EnableTransparency")) == Some(0),
         accent: [c & 255, c >> 8 & 255, c >> 16 & 255].map(|v| v as f32 / 255.0),
+        paper: None,
+        song: None,
     }
 }
 /// The person asked for less movement.

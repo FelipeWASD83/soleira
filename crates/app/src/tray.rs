@@ -1,6 +1,7 @@
 //! The icon near the clock and its menu, on a thread of their own: an open menu stops the thread it lives on, and the
 //! glass must go on.
-use crate::style::{Color, Style};
+use crate::scene::{Scene, When};
+use crate::style::{Color, OWN, Style};
 use crate::words::Lang;
 use soleira_shell::art::Kind;
 use std::cell::RefCell;
@@ -12,8 +13,8 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::*;
 
 /// Ready colors for the style Color, in the order of their names.
-pub fn colors() -> [Color; 8] {
-    ["windows", "#2b2e34", "#4b1525", "#10182f>#2c1f4d", "#0b3450>#0d5a64", "#11362a>#1f4a3c", "#381f52>#5b2350", "#5a2413>#743a12"].map(|c| c.parse().unwrap())
+pub fn colors() -> [Color; 9] {
+    ["wallpaper", "windows", "#2b2e34", "#4b1525", "#10182f>#2c1f4d", "#0b3450>#0d5a64", "#11362a>#1f4a3c", "#381f52>#5b2350", "#5a2413>#743a12"].map(|c| c.parse().unwrap())
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -21,8 +22,11 @@ pub struct Seat {
     pub id: String,
     pub label: String,
     pub style: Style,
-    pub color: Color,
+    pub color: Option<Color>,
+    pub music: bool,
     pub changed: bool,
+    pub steady: bool,
+    pub when: When,
 }
 /// What the menu shows.
 #[derive(Clone, Debug, PartialEq)]
@@ -39,6 +43,11 @@ pub struct Facts {
 pub enum Choice {
     Style(String, Style),
     Color(String, Color),
+    /// a little of the color of the wallpaper on a style that has none
+    Tint(String, bool),
+    Music(String, bool),
+    Steady(String, bool),
+    When(String, Scene, Option<Style>),
     Default(String),
     Same(bool),
     Look(Kind),
@@ -194,15 +203,34 @@ fn menu(hwnd: HWND) {
                 if style == Style::Color {
                     let Ok(more) = CreatePopupMenu() else { continue };
                     for (i, c) in colors().into_iter().enumerate() {
-                        item(more, f.lang.color(i), s.style == style && s.color == c, Choice::Color(s.id.clone(), c));
+                        item(more, f.lang.color(i), s.style == style && s.color.unwrap_or(OWN) == c, Choice::Color(s.id.clone(), c));
                     }
                     let _ = AppendMenuW(sub, MF_POPUP | if s.style == style { MF_CHECKED } else { MF_UNCHECKED }, more.0 as usize, &HSTRING::from(f.lang.style(style)));
                 } else {
                     item(sub, f.lang.style(style), s.style == style, Choice::Style(s.id.clone(), style));
                 }
             }
+            line(sub);
+            if s.style != Style::Color {
+                let on = s.color == Some(Color::Wallpaper);
+                item(sub, f.lang.tint(), on, Choice::Tint(s.id.clone(), !on));
+            }
+            item(sub, f.lang.music(), s.music, Choice::Music(s.id.clone(), !s.music));
+            if let Ok(more) = CreatePopupMenu() {
+                item(more, f.lang.reacts(), !s.steady, Choice::Steady(s.id.clone(), !s.steady));
+                line(more);
+                for (scene, name) in [(Scene::Window, f.lang.with_window()), (Scene::Panel, f.lang.with_panel())] {
+                    let Ok(list) = CreatePopupMenu() else { continue };
+                    item(list, f.lang.by_itself(), s.when.of(scene).is_none(), Choice::When(s.id.clone(), scene, None));
+                    line(list);
+                    for style in Style::ALL.into_iter().filter(|x| s.style.becomes(*x)) {
+                        item(list, f.lang.style(style), s.when.of(scene) == Some(style), Choice::When(s.id.clone(), scene, Some(style)));
+                    }
+                    let _ = AppendMenuW(more, MF_POPUP | if s.steady { MF_GRAYED } else { MF_ENABLED }, list.0 as usize, &HSTRING::from(name));
+                }
+                let _ = AppendMenuW(sub, MF_POPUP, more.0 as usize, &HSTRING::from(f.lang.scenes()));
+            }
             if s.changed {
-                line(sub);
                 item(sub, f.lang.default(), false, Choice::Default(s.id.clone()));
             }
             let _ = AppendMenuW(root, MF_POPUP, sub.0 as usize, &HSTRING::from(s.label.replace('&', "&&")));

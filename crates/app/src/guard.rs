@@ -4,6 +4,7 @@
 use crate::config::{Brake, Config};
 use crate::works;
 use soleira_shell::bars;
+use soleira_shell::tap::Tap;
 use std::collections::VecDeque;
 use std::os::windows::process::CommandExt;
 use std::time::{Duration, Instant};
@@ -65,10 +66,17 @@ pub fn launch(args: &[&str]) -> Option<std::process::Child> {
     std::process::Command::new(std::env::current_exe().ok()?).args(args).creation_flags(DETACHED).spawn().ok()
 }
 
-fn end(pid: u32) {
-    unsafe {
-        if let Ok(p) = OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, false, pid) {
-            let _ = TerminateProcess(p, 7);
+/// Ends them and gives the taskbar back at once. Only then it waits for them to be really gone.
+fn end(list: &[u32], c: &mut Config) {
+    let tap = Tap::new();
+    let all: Vec<HANDLE> = list.iter().filter_map(|pid| unsafe { OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, false, *pid) }.ok()).collect();
+    for p in &all {
+        let _ = unsafe { TerminateProcess(*p, 7) };
+    }
+    crate::log(&format!("ended {list:?}, and the piece gave it back: {:?}", tap.ok().and_then(|t| t.rescue())));
+    works::give_back(c);
+    for p in all {
+        unsafe {
             WaitForSingleObject(p, 3000);
             let _ = CloseHandle(p);
         }
@@ -83,23 +91,24 @@ pub fn restore() {
     let me = std::process::id();
     let mut others = processes("Soleira.exe");
     others.retain(|p| *p != me);
-    others.into_iter().for_each(end);
+    end(&others, &mut c);
     launch(&["--resting"]);
-    works::give_back(&mut c);
 }
 
 /// `--guard <process> <careful>`
 pub fn run(main: u32, careful: bool) {
     let _ = unsafe { SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS) };
     let Ok(program) = (unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, main) }) else { return };
+    // for as long as this lives the page has its name, and whoever comes to give the taskbar back finds it
+    let _page = Tap::new();
     let stop = |why: Option<Brake>| {
-        end(main);
+        end(&[main], &mut Config::load());
+        // read only now: the program could save choices until it ended
         let mut c = Config::load();
         c.on = false;
         c.brake = why;
         c.save();
         launch(&["--resting"]);
-        works::give_back(&mut c);
     };
     let key = unsafe { RegisterHotKey(None, 1, MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT, VK_B.0 as u32) };
     if key.is_err()

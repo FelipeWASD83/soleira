@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.5.0 (30/12/2026)
+
+A barra reage ao que você faz, e a cor acompanha.
+
+**Novo**
+- **Situações**, por monitor: com uma janela maximizada ou encostada na barra, o vidro e o transparente viram o fosco da mesma
+  forma; com o Iniciar, a busca ou um painel aberto, a barra pega o tom do painel; em tela cheia ela some e congela. A troca é
+  suave, espera você soltar a janela e não pisca quando muitas janelas passam.
+- Dá para desligar as situações ou escolher o estilo de cada uma, no menu perto do relógio ou com `--when`.
+- **Cor do papel de parede**: o estilo Cor nasce com duas cores tiradas do papel de parede, e não com a média cinzenta dele. Nos
+  outros estilos ela pode entrar como uma tinta leve. Papel de parede animado também vale, e a cor só muda quando ele muda de
+  verdade.
+- **Cor da capa da música**, desligada até você ligar. Sem capa ou sem música, volta à cor de antes. Nada sai do PC nem é guardado.
+- A cor nova chega em alguns segundos, nunca de uma vez.
+
+**Corrigido**
+- O Explorer caía se a Soleira fosse aberta de novo depois de um programa morrer com a janela dele presa no mouse. Já acontecia
+  na 0.4.0.
+- Se o Explorer demorasse a responder, a barra podia ficar sem o estilo até a Soleira ser aberta de novo.
+- Com a placa de vídeo muito ocupada e o programa travado, a barra ficava sem fundo por vários segundos depois do resgate
+  (Ctrl+Alt+Shift+B ou o item do Menu Iniciar). Agora ela volta na hora.
+- Depois de Ctrl+Alt+Shift+B com o programa travado, às vezes o ícone perto do relógio não voltava. A barra voltava.
+
 ## 0.4.0 (30/12/2026)
 
 A doca.

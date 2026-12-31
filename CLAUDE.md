@@ -10,9 +10,8 @@ inglês; tela em português e inglês; documentação e commits em português.
 ## Onde está
 
 Etapas a (provas), b (os sete estilos da barra, um por monitor, com freio e volta) e c (as duas docas, com os ícones do Windows
-trocáveis) feitas; versão 0.4.0. A b tem o aval dele. A c passou em todas as baterias do Windows Sandbox e no
-passeio pelos dois monitores do PC (`tools/tour-dock.py`): falta o aval dele. Faltam: d (situações e cor que acompanha), e (janela, meus estilos,
-atalhos, instalador), f (Desktop Glow). **Cada etapa só começa com o aval dele.** Falta também refazer o custo com
+trocáveis) feitas e com o aval dele. A d (situações e cor que acompanha), versão 0.5.0, foi fotografada na tela real em 30/12/2026
+e falta o aval dele; o conserto da cor com papel animado veio depois das fotos e só foi visto no Sandbox. Faltam: e (janela, meus estilos, atalhos, instalador), f (Desktop Glow). **Cada etapa só começa com o aval dele.** Falta também refazer o custo com
 `tools/cost.py`, com a placa livre. Resultados e números em `docs/pesquisa-barra-de-tarefas.md`: ler antes de mudar qualquer
 decisão daqui.
 
@@ -22,7 +21,7 @@ decisão daqui.
 - `tap/` só muda opacidade, guarda o valor de antes e devolve, e repõe a forma da barra quando o programa morreu com ela recortada. **Nunca `Visibility`**: já causou laço de quedas nesta build.
 - Teste que pode derrubar o Explorer roda só no Sandbox (`tools/sandbox.ps1`). A DLL só entra no Explorer do PC na versão que
   passou lá, e nunca com o TranslucentTB ligado.
-- Na tela real, só pelo `tools/tour.py` (os estilos), `tools/tour-dock.py` (as docas) e `tools/prove.py` (as provas): eles esperam 5 minutos sem ninguém e param no primeiro toque (com a pessoa
+- Na tela real, só pelo `tools/tour.py` (os estilos), `tools/tour-dock.py` (as docas), `tools/tour-scene.py` (as situações e a cor) e `tools/prove.py` (as provas): eles esperam 5 minutos sem ninguém e param no primeiro toque (com a pessoa
   avisada e liberando, `--idle 10`).
 - Nunca fechar o TranslucentTB nem outro programa da pessoa.
 - Não copiar código do TranslucentTB nem do Windhawk (GPL-3.0). Estudar pode.
@@ -42,6 +41,9 @@ decisão daqui.
   A doca: `dock.rs` é o desenho e as molas, `desk.rs` liga tudo (janelas, painéis, recorte, esconder), `hand.rs` é o mouse e o
   arrastar, `sheet.rs` os painéis (nome, janelas ao vivo, menu, desenhos), `census.rs` conta programas e ícones numa thread,
   `works.rs` faz fora do laço o que pode esperar pelo Explorer, `ink.rs` escreve o texto.
+  As situações: `scene.rs` diz o que cada estilo vira e quanto esperar antes de acreditar; quem olha as janelas é o `bars.rs`.
+  A cor: `palette.rs` tira duas cores de uma imagem (OKLab), `song.rs` ouve a música numa thread, `shell/src/paper.rs` lê o papel
+  de parede. Cor que segue alguma coisa muda em 3 s (`SLOW` em `dress.rs`).
 - `crates/proof`: as provas. `veil.rs` é o vidro na tela real, `dock.rs` o desenho da doca, `region.rs` corta a barra e devolve,
   `shot.rs` tira foto e filma como outro programa, `wall` põe um fundo conhecido atrás da barra e `same` compara fotos.
 - `tap/`: a DLL. `order.h` é a conversa (repetida em `crates/shell/src/tap.rs`); `test/host.cpp` é o Explorer de mentira.
@@ -60,7 +62,8 @@ decisão daqui.
 - Baterias do programa: `tools\sandbox.ps1 -Battery open` e depois, uma por vez, `OUT=open sh tools/in-sandbox.sh
   @tools/sandbox/X.ps1` com `falls`, `slow`, `brake`, `life`, `hide`, `card`, `screen` (com `resize-sandbox.ps1` do lado de fora) e
   `look`/`swap` para fotos (os dois pedem os estilos por argumento; sem eles não provam nada). Da doca (`dock.ps1` é a biblioteca delas): `births` (abre 14 vezes), `dock-keys`, `dock-hide`, `dock-look`, `hands` (mouse, menus e
-  arrastar), `icons`, `bin`, `leave`, `crowd` (40 fixados e 50 janelas; numa tela estreita, `resize-sandbox.ps1 800 922 60`) e `dead`. **Mexeu no programa? Todas de novo antes da tela real.**
+  arrastar), `icons`, `bin`, `leave`, `held` (a janela que morre na mão), `crowd` (40 fixados e 50 janelas; numa tela estreita, `resize-sandbox.ps1 800 922 60`) e `dead`. Das situações e da cor (`stage.ps1` é a biblioteca delas):
+  `scene`, `unseen` (janelas sem foco, e o custo do mouse), `panel`, `color dark|light`, `music`, `alive`, `blank` (o papel animado que vem preto) e, para fotos, `scene-look dark|light`. **Mexeu no programa? Só as baterias do que mudou**, e `falls`, `held` e `life` quando mexer na DLL, no resgate ou no jeito de abrir e fechar. Rodar todas a cada mudança é exagero (dono, 31/12/2026).
 - `SOLEIRA_LOG=arquivo` escreve um diário; `SOLEIRA_HOME=pasta` usa outra configuração.
 - `prove.py`, `tour.py` e `cost.py` usam as cópias em `build\`: copiar depois de compilar.
 
@@ -102,4 +105,20 @@ decisão daqui.
 - Fechar uma captura com o Explorer congelado prende quem fecha: por isso é numa thread (`Drop` do `Eye`).
 - Programa que só tem ícone pequeno vem do Windows com uma moldura em volta: `lost` em `icon.rs` pega o pequeno de verdade.
 - Arquivo restaurado com `mv` guarda a data antiga, e o cargo não recompila: `touch`.
+- **A DLL entra no Explorer uma vez só** e fica esperando o próximo programa (`KNOCK` em `order.h`). Entrar de novo depois que uma
+  janela morreu na mão do mouse derruba o Explorer. Mudou a DLL? Subir `VERSION` nos dois lados (`tap.cpp` e `tap.rs`).
+- Janela feita no Sandbox por um processo que não sabe da escala nasce em outro lugar: o mouse do teste segura o vazio e tudo passa.
+  Bateria nova de defeito: provar primeiro que ela falha na versão velha.
+- Programa de papel de parede em vídeo também aparece como mídia tocando: `song.rs` só aceita quem tem capa.
+- **Programa encerrado não quer dizer programa morto:** com a placa ocupada o Windows segura o processo por segundos, e a peça só
+  devolvia a barra depois. Quem resgata pede à peça (`Tap::rescue`), com a página aberta **antes** de encerrar: o nome dela some com
+  o último processo que a tem. A bateria `falls` segura o morto com um depurador.
+- Outra sessão pesada no PC (Blender, placa a 98%) reprova bateria de tempo: ver `nvidia-smi` antes de julgar. Mas olhar a foto: foi
+  assim que apareceu o defeito de cima.
+- **O Sandbox pode nascer com o Smart App Control ligado** (desde 31/12/2026) e barrar os executáveis daqui. Depois de abrir, rodar
+  `OUT=open sh tools/in-sandbox.sh @tools/sandbox/unlock.ps1`: desliga só lá dentro (o dono autorizou em 31/12/2026). Nunca no PC.
+- **Papel animado às vezes vem todo preto** na leitura (`paper.rs`): nunca trocar pela imagem do Windows, que está escondida atrás dele.
+- **Janela se mexe sem estar na frente** (aberta por outro programa, sem foco): ouvir só a da frente deixava a barra com o visual errado
+  até outra coisa acontecer. `ears.rs` ouve a thread de cada janela com botão na barra (`follow_only`), nunca o sistema inteiro: o mouse
+  também é uma janela. A bateria `scene` não via isso, porque as janelas dela ganham o foco; quem prova é a `unseen`.
 - A DLL vale para todas as barras de uma vez: não existe "original do Windows" só num monitor.

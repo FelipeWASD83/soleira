@@ -10,8 +10,8 @@ inglês; tela em português e inglês; documentação e commits em português.
 ## Onde está
 
 As seis etapas do pedido estão feitas: a a d com o aval dele ou fotografadas, e (janela, meus estilos, atalhos, instalador, 0.6.0) e
-f (Desktop Glow 1.10.0, onde ela vem desmarcada) em 31/12/2026, juntas, por ordem dele. **Falta ele usar no PC de verdade:** a 0.6.0
-só rodou no Sandbox. Nada publicado: push, release e instalar são decisão dele. Falta também refazer o custo com `tools/cost.py`,
+f (Desktop Glow 1.10.0, onde ela vem desmarcada) em 31/12/2026, juntas, por ordem dele. **A 0.6.0 está instalada no PC dele desde 31/12/2026**
+(pelo `install.ps1` do pacote, com o ok dele); falta ele dizer o que achou. Nada publicado: push e release são decisão dele. Falta também refazer o custo com `tools/cost.py`,
 com a placa livre. Resultados e números em `docs/pesquisa-barra-de-tarefas.md`: ler antes de mudar qualquer decisão daqui.
 
 ## Regras que não se quebram

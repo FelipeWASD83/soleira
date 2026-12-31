@@ -28,6 +28,8 @@ pub struct Picture {
     pub glass: f32,
     /// how much of the piece of the clock is only a place, with nothing drawn behind the text but a halo
     pub hollow: f32,
+    /// how much of that halo
+    pub halo: f32,
     /// box, corners and strength of the plate under the program in front, where there is no glass to make a drop
     pub plate: ([f32; 4], f32, f32),
     /// where the two colors are whole, along the bar
@@ -288,7 +290,7 @@ impl Pane {
             layer(&plate.veil.cast()?, l.veil * once * whole)?;
             layer(&plate.line.cast()?, l.line * free * whole)?;
             // this one shows under the glass too: there is no glass where it is
-            let soft = l.soft.max(hollow) * free * 0.69;
+            let soft = l.soft.max(hollow * p.halo) * free * 0.69;
             plate.soft.SetIsVisible((under || hollow > 0.0) && soft > 0.002)?;
             plate.soft.SetOpacity(soft)?;
             // the glass brings a shadow of its own

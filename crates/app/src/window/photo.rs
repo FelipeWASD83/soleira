@@ -92,6 +92,15 @@ pub fn run(folder: &str) {
         shot(&mut v, "3-dock", s, 1.0);
         v.part(6);
         shot(&mut v, "3-icons", s, 1.0);
+        // the rest of the corner, further down, with its clock alone
+        v.part(4);
+        v.config.corner.hide = ["icons", "keyboard", "date"].map(String::from).to_vec();
+        // how far down it goes is only known after it was drawn once
+        shot(&mut v, "3-corner-glass", s, 1.0);
+        v.ui.i.at = Some([1050.0, 500.0]);
+        v.ui.i.wheel = -5.6;
+        shot(&mut v, "3-corner-glass", s, 1.0);
+        v.ui.i.wheel = 99.0;
         v.wear(Pick::Ready(Style::IslandsFrosted));
         v.part(0);
         // a change makes a copy, and the shelf of the person has it

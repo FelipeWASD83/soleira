@@ -2,6 +2,7 @@
 //! dock is still there, and if the dock ends it ends too.
 mod book;
 mod find;
+mod glaze;
 #[cfg(feature = "photo")]
 mod photo;
 mod view;
@@ -107,6 +108,9 @@ struct Menu {
     last: Instant,
     ask: Sender<Ask>,
     from: Receiver<Came>,
+    glass: glaze::Glaze,
+    /// where the panel is drawn now, in pixels of its pane
+    edge: [f32; 4],
 }
 thread_local! {
     static MENU: RefCell<Option<Menu>> = const { RefCell::new(None) };
@@ -143,6 +147,7 @@ impl Menu {
         }
         (self.k, self.light, self.read) = (k, look.light, None);
         (self.pane, self.sheet, self.target, self.chain) = (None, None, None, None);
+        self.glass.forget();
         let pane = Pane::new(&self.comp, area, k, look.light, false, 1)?;
         crate::log(&format!("menu: {w}x{h} at {left},{top}, scale {k}, drawn by {}", self.view.c.gpu.name));
         let chain = Canvas::loose_chain(&self.view.c.gpu, w as u32, h as u32)?;
@@ -183,7 +188,9 @@ impl Menu {
         let from = Instant::now();
         let here = monitor::all();
         let Some(m) = here.iter().find(|m| m.handle.0 as isize == handle).or(here.first()) else { return };
-        self.view.lang = Lang::of(&Config::load().lang);
+        let config = Config::load();
+        self.view.lang = Lang::of(&config.lang);
+        let glass = glassy(config, m, &here);
         if let Err(e) = self.ready(m, side, x, y) {
             crate::log(&format!("menu: {e}"));
             (self.pane, self.sheet, self.target, self.chain) = (None, None, None, None);
@@ -203,6 +210,9 @@ impl Menu {
         let a = self.at;
         unsafe {
             let _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_SHOWWINDOW | SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE);
+        }
+        if let Some(p) = self.pane.as_ref().filter(|_| glass && !soleira_shell::bars::secret_near(&a)) {
+            self.glass.open(m, p);
         }
         self.look();
         crate::log(&format!("menu: open in {} ms at {},{} of {}x{}", from.elapsed().as_millis(), a.left, a.top, a.right - a.left, a.bottom - a.top));
@@ -228,7 +238,7 @@ impl Menu {
         if self.grow.x == 0.0 {
             self.tall.jump(self.tall.to);
         }
-        for s in [&mut self.grow, &mut self.seen, &mut self.tall] {
+        for s in [&mut self.grow, &mut self.seen, &mut self.tall, &mut self.glass.much] {
             if self.view.ui.calm {
                 s.jump(s.to);
             }
@@ -267,7 +277,7 @@ impl Menu {
         }
     }
     fn busy(&self) -> bool {
-        self.alive() && (self.dirty || self.view.ui.moving || [&self.grow, &self.seen, &self.tall].iter().any(|s| !s.resting()))
+        self.alive() && (self.dirty || self.view.ui.moving || [&self.grow, &self.seen, &self.tall, &self.glass.much].iter().any(|s| !s.resting()))
     }
     fn hide(&mut self) {
         unsafe {
@@ -277,6 +287,7 @@ impl Menu {
                 p.hide();
             }
             self.grow.jump(0.0);
+            self.glass.close();
             // hidden it needs nearly nothing: what it had goes back to Windows until the next time
             let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
         }
@@ -305,11 +316,18 @@ impl Menu {
         if self.grow.resting() {
             e = e.map(f32::round);
         }
-        let l = &self.levels;
+        let glass = self.glass.much.x.clamp(0.0, 1.0);
+        // under the whole glass there is nothing: when they leave together, two half layers would be darker than one
+        let l = &if self.glass.whole() { Levels { frost: 0.0, veil: 0.0, tint: 0.0, line: 0.0, shadow: 0.0, ..self.levels } } else { self.levels };
         let levels = Levels { frost: l.frost * much, veil: l.veil * much, tint: l.tint * much, line: l.line * much, shadow: l.shadow * much, ..*l };
         let (mut pieces, mut free) = ([None; MOST], [0.0; MOST]);
         (pieces[0], free[0]) = (Some(e), 1.0);
-        pane.paint(&Picture { pieces, free, radius: [ROUND * self.k; MOST], levels, glass: 0.0, hollow: 0.0, plate: ([0.0; 4], 0.0, 0.0), ends: [0.0, pane.size().Width as f32] })?;
+        pane.paint(&Picture { pieces, free, radius: [ROUND * self.k; MOST], levels, glass: glass * much, hollow: 0.0, halo: 1.0, plate: ([0.0; 4], 0.0, 0.0), ends: [0.0, pane.size().Width as f32] })?;
+        if e != self.edge {
+            self.edge = e;
+            self.glass.moved();
+        }
+        self.glass.draw(pane, e, ROUND * self.k, self.k, &self.levels, self.light);
         clip.SetLeft(e[0])?;
         clip.SetTop(e[1])?;
         clip.SetRight(e[2])?;
@@ -337,7 +355,14 @@ impl Menu {
     fn at_of(&self, l: LPARAM) -> [f32; 2] {
         [(l.0 & 0xffff) as i16 as f32 / self.k, (l.0 >> 16 & 0xffff) as i16 as f32 / self.k]
     }
+    /// What is behind changed and the menu did not.
+    fn glance(&mut self) {
+        if let Some(p) = self.pane.as_ref().filter(|_| self.alive()) {
+            self.glass.draw(p, self.edge, ROUND * self.k, self.k, &self.levels, self.light);
+        }
+    }
     fn news(&mut self) {
+        self.glass.news(self.pane.as_ref());
         while let Ok(c) = self.from.try_recv() {
             match c {
                 Came::Programs(l) => self.view.programs = l,
@@ -352,6 +377,11 @@ impl Menu {
             self.dirty = true;
         }
     }
+}
+
+/// Ours is of glass where the dock is, unless the person or Windows does not want to see through things.
+fn glassy(mut c: Config, m: &monitor::Monitor, here: &[monitor::Monitor]) -> bool {
+    c.start.glass && c.look_of(m, here).style.glass() && !around::look().solid
 }
 
 /// The person went to another window. It may be said in the middle of a drawing, and so it is only written down.
@@ -586,10 +616,16 @@ fn live(boss: u32) -> Result<()> {
             last: Instant::now(),
             ask,
             from,
+            glass: glaze::Glaze::new(hwnd),
+            edge: [0.0; 4],
         };
         // everything is made before anybody asks, on the main monitor: the first time is as quick as the others
-        if let Some(m) = monitor::all().into_iter().find(|m| m.main) {
-            menu.ready(&m, Side::Bottom, (m.rect.left + m.rect.right) / 2, m.rect.bottom - (90.0 * m.scale) as i32)?;
+        let here = monitor::all();
+        if let Some(m) = here.iter().find(|m| m.main) {
+            if glassy(Config::load(), m, &here) {
+                menu.glass.prepare(m);
+            }
+            menu.ready(m, Side::Bottom, (m.rect.left + m.rect.right) / 2, m.rect.bottom - (90.0 * m.scale) as i32)?;
         }
         menu.look();
         let _ = menu.draw();
@@ -602,7 +638,16 @@ fn live(boss: u32) -> Result<()> {
                 break;
             }
             if !busy {
-                MsgWaitForMultipleObjects(Some(&[boss]), false, INFINITE, QS_ALLINPUT);
+                let (bells, doubt) = with(|x| (x.glass.bells(), x.glass.doubt_in())).unwrap_or_default();
+                let all: Vec<HANDLE> = [boss].into_iter().chain(bells).collect();
+                let woke = MsgWaitForMultipleObjects(Some(&all), false, doubt.map_or(INFINITE, |d| d.as_millis() as u32 + 1), QS_ALLINPUT).0 as usize;
+                with(|x| {
+                    // the wait takes the ring away
+                    if let Some(b) = all.get(woke) {
+                        x.glass.rang(*b);
+                    }
+                    x.glance();
+                });
                 with(|x| x.last = x.last.max(Instant::now() - Duration::from_millis(8)));
             }
             while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {

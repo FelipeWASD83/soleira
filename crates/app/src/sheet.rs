@@ -644,7 +644,7 @@ impl Sheet {
         pieces[0] = Some(e);
         let mut free = [0.0; MOST];
         free[0] = 1.0;
-        self.pane.paint(&Picture { pieces, free, radius: [self.round.x; MOST], levels, glass: 0.0, hollow: 0.0, plate: ([0.0; 4], 0.0, 0.0), ends: [0.0, self.pane.size().Width as f32] })?;
+        self.pane.paint(&Picture { pieces, free, radius: [self.round.x; MOST], levels, glass: 0.0, hollow: 0.0, halo: 1.0, plate: ([0.0; 4], 0.0, 0.0), ends: [0.0, self.pane.size().Width as f32] })?;
         self.clip.SetLeft(e[0])?;
         self.clip.SetTop(e[1])?;
         self.clip.SetRight(e[2])?;

@@ -130,6 +130,9 @@ unsafe extern "system" fn order(_: HWINEVENTHOOK, event: u32, h: HWND, _: i32, _
     hear(Event::Order);
 }
 unsafe extern "system" fn placed(_: HWINEVENTHOOK, _: u32, h: HWND, object: i32, child: i32, _: u32, _: u32) {
+    if object == OBJID_WINDOW.0 {
+        bars::keep_whole(h);
+    }
     if object == OBJID_WINDOW.0 && child == 0 && !h.is_invalid() && unsafe { GetAncestor(h, GA_ROOT) } == h {
         hear(Event::Placed);
     }
@@ -161,6 +164,9 @@ pub fn follow_only(threads: &[u32]) -> bool {
     threads.iter().fold(false, |new, t| follow(*t) | new)
 }
 unsafe extern "system" fn shell(_: HWINEVENTHOOK, event: u32, h: HWND, object: i32, _: i32, _: u32, _: u32) {
+    if object == OBJID_WINDOW.0 && matches!(event, EVENT_OBJECT_SHOW | EVENT_OBJECT_LOCATIONCHANGE) {
+        bars::keep_whole(h);
+    }
     if event == EVENT_OBJECT_FOCUS {
         if bars::is_bar(unsafe { GetAncestor(h, GA_ROOT) }) {
             hear(Event::Focus);

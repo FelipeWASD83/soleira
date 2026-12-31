@@ -109,6 +109,24 @@ static double span(wx::FrameworkElement const& e, bool up) {
     auto r = wx::Controls::Primitives::LayoutInformation::GetLayoutSlot(e);
     return up ? r.Height : r.Width;
 }
+// The plates that light up under the mouse: made for the size of Windows, a big corner would have them cut by the ends of the bar.
+static void fit(Tray& c, wx::DependencyObject const& at, double most, bool up, int deep = 14) {
+    if (!at || !deep) return;
+    int n = wx::Media::VisualTreeHelper::GetChildrenCount(at);
+    for (int i = 0; i < n; i++) {
+        auto o = wx::Media::VisualTreeHelper::GetChild(at, i);
+        auto e = o.try_as<wx::FrameworkElement>();
+        if (e && e.Name() == L"BackgroundBorder") {
+            double w = e.ActualWidth(), h = e.ActualHeight(), has = up ? w : h;
+            if (has <= most || has <= 0) continue;
+            auto m = std::find_if(c.moved.begin(), c.moved.end(), [&](auto& m) { return m.seen && m.what == e; });
+            Pose p = m == c.moved.end() ? Pose{} : m->pose;
+            (up ? p.sx : p.sy) = most / has;
+            (up ? p.cx : p.cy) = has / 2;
+            put(c, e, p);
+        } else fit(c, o, most, up, deep - 1);
+    }
+}
 static Pose slid(double by, bool up) { return up ? Pose{1, 1, 0, by} : Pose{1, 1, by, 0}; }
 
 // What one of the icons that share a button is. The names that Windows gives them change with its language, their drawings
@@ -145,12 +163,12 @@ static double clock(std::shared_ptr<Tray> const& c, wx::FrameworkElement const& 
 }
 // The button of the network and the sound, or the one of the clock and the bell. Says how much shorter it became, all of it
 // when nothing is left.
-static double shared(std::shared_ptr<Tray> const& c, wx::FrameworkElement const& button, uint32_t hidden, bool bell) {
+static double shared(std::shared_ptr<Tray> const& c, wx::FrameworkElement const& button, uint32_t hidden, bool bell, double space) {
     auto presenter = below(button, [](auto& e) { return !!e.try_as<wx::Controls::ItemsPresenter>(); });
     auto panel = presenter ? below(presenter, [](auto& e) { return !!e.try_as<wx::Controls::StackPanel>(); }).try_as<wx::Controls::StackPanel>() : nullptr;
     if (!panel) return 0;
     listen(c, panel);
-    bool up = upright(panel), any = false;
+    bool up = upright(panel), any = false; // `lost` is less than nothing when what is between them is more than what is gone
     double lost = 0, long_ = up ? button.ActualHeight() : button.ActualWidth();
     for (auto child : panel.Children()) {
         auto item = child.try_as<wx::FrameworkElement>();
@@ -162,6 +180,7 @@ static double shared(std::shared_ptr<Tray> const& c, wx::FrameworkElement const&
             lost += span(item, up);
             continue;
         }
+        if (any) lost -= space;
         any = true;
         put(*c, item, slid(-lost, up));
         if (k & CLOCK) {
@@ -171,7 +190,7 @@ static double shared(std::shared_ptr<Tray> const& c, wx::FrameworkElement const&
     }
     if (!any) return long_;
     // the plate that shows under the mouse
-    if (auto plate = named(button, L"BackgroundBorder"); plate && lost > 0 && long_ > lost) put(*c, plate, up ? Pose{1, (long_ - lost) / long_} : Pose{(long_ - lost) / long_, 1});
+    if (auto plate = named(button, L"BackgroundBorder"); plate && lost != 0 && long_ > lost) put(*c, plate, up ? Pose{1, (long_ - lost) / long_} : Pose{(long_ - lost) / long_, 1});
     return lost;
 }
 
@@ -194,7 +213,7 @@ static void arrange(std::shared_ptr<Tray> const& c) noexcept try {
     auto order = wanted ? order_of(frame) : nullptr;
     uint32_t hidden = order ? page->hidden : 0;
     auto grid = order ? named(frame, L"SystemTrayFrameGrid").try_as<wx::Controls::StackPanel>() : nullptr;
-    if (grid && (hidden || order->scale != 1 || order->along != 0 || order->across != 0)) {
+    if (grid && (hidden || order->scale != 1 || order->along != 0 || order->across != 0 || order->space != 0)) {
         if (!c->held) {
             c->held = frame;
             c->leaving = frame.Unloaded([w = std::weak_ptr(c)](auto&&, auto&&) {
@@ -208,7 +227,7 @@ static void arrange(std::shared_ptr<Tray> const& c) noexcept try {
             });
         }
         listen(c, grid);
-        bool up = upright(grid);
+        bool up = upright(grid), any = false;
         auto kids = grid.Children();
         double lost = 0, past = 0, whole = up ? grid.ActualHeight() : grid.ActualWidth(), strip = 0;
         for (int i = (int)kids.Size() - 1; i >= 0; i--) {
@@ -224,14 +243,19 @@ static void arrange(std::shared_ptr<Tray> const& c) noexcept try {
                 if (hidden & DESKTOP) put(*c, e, gone(w, up));
                 continue;
             }
-            if (name == L"ControlCenterButton" || name == L"NotificationCenterButton") own = shared(c, e, hidden, name == L"NotificationCenterButton");
+            if (name == L"ControlCenterButton" || name == L"NotificationCenterButton") own = shared(c, e, hidden, name == L"NotificationCenterButton", order->space);
             else {
                 uint32_t k = name == L"NotifyIconStack" ? ARROW : name == L"NotificationAreaIcons" ? ICONS : name == L"MainStack" ? NOTICES : name == L"NonActivatableStack" ? KEYBOARD : name == L"SecondaryClockStack" ? CLOCK : 0;
                 if (k & hidden) own = w;
             }
+            if (w > 0 && own < w) {
+                if (any) lost -= order->space;
+                any = true;
+            }
             lost += own;
             past += w;
             put(*c, e, w > 0 && own >= w ? gone(past, up) : slid(lost, up));
+            if (order->scale > 1 && own < w) fit(*c, e, ((up ? grid.ActualWidth() : grid.ActualHeight()) - 6) / order->scale, up);
         }
         double length = std::max(0.0, whole - lost);
         if (length <= strip + 0.5) length = 0;

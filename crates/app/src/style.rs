@@ -1,6 +1,7 @@
 //! The styles: what each one looks like and where its pieces go. Only numbers here, nothing of Windows.
 //! Lengths are in units (1 at 100% scale); places are inside the drawing of one bar.
 use serde::{Deserialize, Serialize};
+use soleira_glass::material::Own;
 use soleira_shell::bars::Side;
 
 #[derive(Hash, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -76,6 +77,27 @@ pub struct Adjust {
     /// how far from the middle of the bar, away from the edge of the monitor
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tray_lift: Option<f32>,
+    /// more room between its parts, and past the last one
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tray_space: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tray_tail: Option<f32>,
+    /// its glass, where it is not the one of the bar: how much it bends, blurs, shines and shows, its color and how much of it
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tray_refraction: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tray_blur: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tray_shine: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tray_clear: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tray_color: Option<Color>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tray_opacity: Option<f32>,
+    /// without glass, how much of the cloud that holds the text up
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tray_halo: Option<f32>,
     /// while something plays, the color is the one of its cover
     #[serde(skip_serializing_if = "Option::is_none")]
     pub music: Option<bool>,
@@ -93,22 +115,40 @@ impl Adjust {
             height: fit(self.height, 34.0, 110.0),
             gap: fit(self.gap, 0.0, 200.0),
             icons: fit(self.icons, 32.0, 64.0),
-            tray_height: fit(self.tray_height, 28.0, 46.0),
+            tray_height: fit(self.tray_height, 20.0, 46.0),
             tray_corners: fit(self.tray_corners, 0.0, 23.0),
             tray_gap: fit(self.tray_gap, 0.0, 1200.0),
             tray_pad: fit(self.tray_pad, 0.0, 40.0),
             tray_glass: self.tray_glass.filter(|on| !on),
             tray_scale: fit(self.tray_scale, SCALES[0], SCALES[1]),
             tray_lift: fit(self.tray_lift, -16.0, 16.0),
+            tray_space: fit(self.tray_space, SPACES[0], SPACES[1]),
+            tray_tail: fit(self.tray_tail, 0.0, 40.0),
+            tray_refraction: fit(self.tray_refraction, 0.0, 2.0),
+            tray_blur: fit(self.tray_blur, 0.0, 30.0),
+            tray_shine: fit(self.tray_shine, 0.0, 2.0),
+            tray_clear: fit(self.tray_clear, 0.0, 1.0),
+            tray_color: self.tray_color,
+            tray_opacity: fit(self.tray_opacity, 0.1, 1.0),
+            tray_halo: fit(self.tray_halo, 0.0, 1.0),
             music: self.music,
         }
     }
     pub fn untouched(&self) -> bool {
         *self == Adjust::default()
     }
+    /// The same, with the corner of the clock as it was made.
+    pub fn without_corner(self) -> Adjust {
+        Adjust { color: self.color, opacity: self.opacity, blur: self.blur, refraction: self.refraction, corners: self.corners, height: self.height, gap: self.gap, icons: self.icons, music: self.music, ..Default::default() }
+    }
 }
 
-pub const SCALES: [f32; 2] = [0.6, 1.3];
+pub const SCALES: [f32; 2] = [0.5, 2.0];
+pub const SPACES: [f32; 2] = [-8.0, 24.0];
+/// How big what is on the corner may be: it is drawn inside the bar, and past it nothing would show.
+pub fn biggest(thick: f32, deep: f32) -> f32 {
+    (thick / deep).clamp(1.0, SCALES[1])
+}
 /// a piece ends this far from the end of the bar
 const END: f32 = 5.0;
 
@@ -120,6 +160,8 @@ pub struct Corner {
     pub gap: f32,
     /// how far what is on it goes from the end: up to [`END`] only the piece does
     pub along: f32,
+    /// how much of that is glass past the last thing
+    pub tail: f32,
     /// away from the edge of the monitor
     pub lift: f32,
     /// how far it may go to each side
@@ -133,7 +175,8 @@ pub fn deep(side: Side, two: bool) -> f32 {
     if side.upright() { 72.0 } else if two { 34.0 } else { 22.0 }
 }
 pub fn corner(style: Style, adjust: &Adjust, thick: f32, deep: f32) -> Corner {
-    let scale = adjust.tray_scale.unwrap_or(1.0);
+    let scale = adjust.tray_scale.unwrap_or(1.0).min(biggest(thick, deep));
+    let tail = if style.islands() { adjust.tray_tail.unwrap_or(0.0) } else { 0.0 };
     let (own, gap) = if style.dock() || !style.loose() { (None, END * style.dock() as u8 as f32) } else { (adjust.height, adjust.gap.unwrap_or(END)) };
     let height = adjust.tray_height.or(own).unwrap_or(((thick - 6.0) * scale).clamp(28.0, thick - 2.0)).min(thick - 2.0);
     let gap = adjust.tray_gap.unwrap_or(gap);
@@ -142,7 +185,7 @@ pub fn corner(style: Style, adjust: &Adjust, thick: f32, deep: f32) -> Corner {
     let free = ((thick - deep * scale) / 2.0).max(0.0).floor();
     let low = if style.islands() && glass { ((thick - height) / 2.0 - 1.0).clamp(0.0, free) } else { free };
     let lift = adjust.tray_lift.unwrap_or(0.0).clamp(-low, free);
-    Corner { scale, gap, along: (gap - if style.loose() { END } else { 0.0 }).max(0.0), lift, lifts: [-low.floor(), free], height, glass }
+    Corner { scale, gap, along: (gap - if style.loose() { END } else { 0.0 }).max(0.0) + tail, tail, lift, lifts: [-low.floor(), free], height, glass }
 }
 
 /// `windows` follows the accent color of Windows and `wallpaper` what is on the desktop; the others are written as
@@ -268,6 +311,8 @@ pub struct Plan {
     pub corner: Option<f32>,
     /// the piece of the clock is only a place: nothing is drawn behind it
     pub hollow: bool,
+    /// and how much of that halo
+    pub halo: f32,
     pub levels: Levels,
     pub glass: Option<Glass>,
 }
@@ -299,6 +344,8 @@ pub struct Glass {
     pub tint: [f32; 4],
     /// the color at the other end
     pub tint_to: [f32; 3],
+    /// what the piece of the clock is made of, when it is alone
+    pub tray: Own,
 }
 
 /// pieces closer than this are one
@@ -372,7 +419,7 @@ pub fn plan(style: Style, adjust: &Adjust, around: &Around, room: &Room) -> Plan
         let gap = adjust.gap.unwrap_or(5.0).min((along[1] - along[0]) * 0.2);
         // until the parts of the bar are known, islands are one block
         if style.islands() || bare {
-            pieces = islands(room, along, across, gap, room.shift + if bare { gap } else { clock.gap.min(END) });
+            pieces = islands(room, along, across, gap, if bare { room.shift + gap } else { (room.shift - clock.tail).max(0.0) + clock.gap.min(END) });
         }
         // the clock is alone: what was chosen for its piece counts. Joined with the programs it is part of theirs
         if style.islands()
@@ -447,8 +494,14 @@ pub fn plan(style: Style, adjust: &Adjust, around: &Around, room: &Room) -> Plan
         refraction: adjust.refraction.unwrap_or(1.0),
         tint: chosen(color).map_or([0.0; 4], |(a, _)| [a[0], a[1], a[2], adjust.opacity.unwrap_or(0.35)]),
         tint_to: chosen(color).map_or([0.0; 3], |(_, b)| b),
+        tray: {
+            let (own, common) = (chosen(adjust.tray_color), chosen(color));
+            let c = own.or(common).map_or([0.0; 3], |(a, b)| std::array::from_fn(|i| a[i].midpoint(b[i])));
+            let much = if own.or(common).is_some() { adjust.tray_opacity.or(adjust.opacity).unwrap_or(0.35) } else { 0.0 };
+            Own { refraction: adjust.tray_refraction.or(adjust.refraction).unwrap_or(1.0), frost: adjust.tray_blur.or(adjust.blur).unwrap_or(9.0), shine: adjust.tray_shine.unwrap_or(1.0), clear: adjust.tray_clear.unwrap_or(0.0), tint: [c[0], c[1], c[2], much], alone: own.is_some() as u8 as f32 }
+        },
     });
-    Plan { pieces, radius, corner: round, hollow, levels, glass }
+    Plan { pieces, radius, corner: round, hollow, halo: adjust.tray_halo.unwrap_or(1.0), levels, glass }
 }
 
 #[cfg(test)]
@@ -530,6 +583,37 @@ mod test {
         // a bar that fills the monitor has no piece there, and the corner goes all the way that was asked
         assert_eq!(corner(Style::Frosted, &Adjust { tray_gap: Some(40.0), ..Default::default() }, 48.0, 34.0).along, 40.0);
         assert_eq!(corner(Style::Frosted, &Adjust::default(), 48.0, 34.0).along, 0.0);
+    }
+
+    #[test]
+    fn the_corner_is_as_big_as_the_bar_lets_it_be() {
+        let big = Adjust { tray_scale: Some(2.0), ..Default::default() };
+        // two lines fill the bar long before one does
+        assert_eq!(corner(Style::DockGlass, &big, 48.0, 22.0).scale, 2.0);
+        let c = corner(Style::DockGlass, &big, 48.0, 34.0);
+        assert!(c.scale * 34.0 <= 48.01 && c.scale > 1.4 && c.lift == 0.0 && c.height <= 46.0, "{c:?}");
+    }
+
+    #[test]
+    fn the_corner_may_have_a_glass_of_its_own() {
+        let mut r = room();
+        r.dock = Some([1100.0, 10.0, 1650.0, 82.0]);
+        let of = |a: Adjust, r: &Room| plan(Style::DockGlass, &a, &DARK, r).glass.unwrap().tray;
+        // without a choice it is made of what the rest is
+        let bar = Adjust { blur: Some(2.0), refraction: Some(0.5), color: Some(Color::Plain([0.1, 0.1, 0.2])), opacity: Some(0.6), ..Default::default() };
+        let t = of(bar, &r);
+        assert_eq!((t.frost, t.refraction, t.shine, t.tint[3], t.alone), (2.0, 0.5, 1.0, 0.6, 0.0));
+        let t = of(Adjust { tray_blur: Some(20.0), tray_shine: Some(0.0), tray_color: Some(Color::Plain([0.2, 0.1, 0.1])), tray_opacity: Some(0.9), ..bar }, &r);
+        assert_eq!((t.frost, t.refraction, t.shine, t.tint, t.alone), (20.0, 0.5, 0.0, [0.2, 0.1, 0.1, 0.9], 1.0));
+        assert_eq!(of(Adjust { tray_opacity: Some(0.9), ..Default::default() }, &r).tint[3], 0.0);
+        // room past the last thing: what is on it moves in, and the glass still ends where it did
+        let tail = Adjust { tray_tail: Some(20.0), ..Default::default() };
+        let c = corner(Style::DockGlass, &tail, 48.0, 34.0);
+        assert_eq!((c.along, c.gap), (20.0, 5.0));
+        let end = plan(Style::DockGlass, &Adjust::default(), &DARK, &r).pieces[TRAY].unwrap()[2];
+        r.shift = c.along;
+        assert_eq!(plan(Style::DockGlass, &tail, &DARK, &r).pieces[TRAY].unwrap()[2], end);
+        assert_eq!(Adjust { gap: Some(9.0), ..tail }.without_corner(), Adjust { gap: Some(9.0), ..Default::default() });
     }
 
     #[test]

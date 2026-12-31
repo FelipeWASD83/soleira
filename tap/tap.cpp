@@ -33,7 +33,7 @@ using namespace soleira;
 
 // {6D7E2B54-0C3A-4B0E-9C41-5A1E5F0B7A21}
 static constexpr CLSID ME = {0x6d7e2b54, 0x0c3a, 0x4b0e, {0x9c, 0x41, 0x5a, 0x1e, 0x5f, 0x0b, 0x7a, 0x21}};
-static constexpr uint32_t VERSION = 4;
+static constexpr uint32_t VERSION = 5;
 
 #ifdef SOLEIRA_TEST
 static constexpr wchar_t PARENT[] = L"Windows.UI.Xaml.Controls.ContentControl"; // the stand-in has no taskbar classes

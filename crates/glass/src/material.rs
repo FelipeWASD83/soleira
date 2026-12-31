@@ -9,6 +9,21 @@ use windows::core::Result;
 pub const MOST: usize = 4;
 const LEVELS: u32 = 7;
 
+/// What one piece is made of, when it is not the same as the others. Lengths in units.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Own {
+    /// times the depth of the look
+    pub refraction: f32,
+    pub frost: f32,
+    /// times the light on its rim
+    pub shine: f32,
+    /// 0 keeps text calm, 1 hides nothing
+    pub clear: f32,
+    /// color and how much
+    pub tint: [f32; 4],
+    /// how much that color takes the place of the common one
+    pub alone: f32,
+}
 /// A rounded box of glass, in pixels of the drawing.
 #[derive(Clone, Copy, Debug)]
 pub struct Piece {
@@ -17,12 +32,16 @@ pub struct Piece {
     pub radius: f32,
     pub glow: f32,
     pub touch: [f32; 2],
+    pub own: Option<Own>,
 }
 impl Piece {
     pub fn new(rect: [f32; 4], radius: f32) -> Piece {
         let half = [(rect[2] - rect[0]) / 2.0, (rect[3] - rect[1]) / 2.0];
         let center = [rect[0] + half[0], rect[1] + half[1]];
-        Piece { center, half, radius: radius.min(half[0]).min(half[1]), glow: 0.0, touch: center }
+        Piece { center, half, radius: radius.min(half[0]).min(half[1]), glow: 0.0, touch: center, own: None }
+    }
+    pub fn made_of(self, own: Own) -> Piece {
+        Piece { own: Some(own), ..self }
     }
 }
 
@@ -86,6 +105,8 @@ struct Frame {
     boxes: [[f32; 4]; MOST],
     shape: [[f32; 4]; MOST],
     glow: [[f32; 4]; MOST],
+    own: [[f32; 4]; MOST],
+    hue: [[f32; 4]; MOST],
     a: [f32; 4],
     b: [f32; 4],
     c: [f32; 4],
@@ -188,6 +209,8 @@ impl Material {
             boxes: [[0.0; 4]; MOST],
             shape: [[0.0; 4]; MOST],
             glow: [[0.0; 4]; MOST],
+            own: [[0.0; 4]; MOST],
+            hue: [[0.0; 4]; MOST],
             a: [look.bevel * k, look.depth * k, (look.frost * k).max(1.0).log2(), look.clear],
             b: [look.dispersion, look.light[0] / l, look.light[1] / l, look.melt * k],
             c: [look.shadow * k, look.shade, look.ends[0], look.ends[1]],
@@ -200,8 +223,11 @@ impl Material {
         };
         for (i, p) in pieces.iter().enumerate() {
             f.boxes[i] = [p.center[0], p.center[1], p.half[0], p.half[1]];
-            f.shape[i] = [p.radius, CORNER, p.glow, 0.0];
+            f.shape[i] = [p.radius, CORNER, p.glow, p.own.map_or(look.clear, |o| o.clear)];
             f.glow[i] = [p.touch[0], p.touch[1], 0.0, 0.0];
+            let o = p.own.unwrap_or(Own { refraction: 1.0, frost: look.frost, shine: 1.0, clear: look.clear, tint: look.tint, alone: 0.0 });
+            f.own[i] = [o.refraction, (o.frost * k).max(1.0).log2(), o.tint[3], o.shine];
+            f.hue[i] = [o.tint[0], o.tint[1], o.tint[2], o.alone];
         }
         if let Some(l) = lens {
             f.lens = [l.piece.center[0], l.piece.center[1], l.piece.half[0], l.piece.half[1]];
@@ -259,7 +285,7 @@ mod test {
 
     #[test]
     fn the_numbers_have_the_layout_the_shader_expects() {
-        assert_eq!(size_of::<Frame>(), 16 * (3 + 3 * MOST + 9));
-        assert_eq!(std::mem::offset_of!(Frame, a), 16 * (3 + 3 * MOST));
+        assert_eq!(size_of::<Frame>(), 16 * (3 + 5 * MOST + 9));
+        assert_eq!(std::mem::offset_of!(Frame, a), 16 * (3 + 5 * MOST));
     }
 }

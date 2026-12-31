@@ -105,7 +105,7 @@ pub struct View {
 }
 
 fn theme(light: bool) -> Theme {
-    let (ink, dim) = if light { ([0.07; 3], [0.27; 3]) } else { ([1.0; 3], [0.78; 3]) };
+    let (ink, dim) = if light { ([0.07; 3], [0.27; 3]) } else { ([1.0; 3], [0.86; 3]) };
     Theme { ink, dim, warm: ink, on_warm: if light { [1.0; 3] } else { [0.08; 3] }, light, ..if light { DAY } else { NIGHT } }
 }
 
@@ -405,7 +405,7 @@ impl View {
     fn search(&mut self, w: f32) {
         let (c, th) = (&self.c, self.ui.t);
         let b = [EDGE - 8.0, 18.0, w - 2.0 * EDGE + 16.0, 46.0];
-        c.fill(b, 15.0, th.ink, if th.light { 0.07 } else { 0.10 });
+        c.fill(b, 15.0, th.ink, if th.light { 0.07 } else { 0.055 });
         c.text("\u{e721}", Font::Icon, 16.0, th.dim, [b[0] + 14.0, b[1], 20.0, b[3]], At::Middle);
         let t = [b[0] + 46.0, b[1], b[2] - 60.0, b[3]];
         if self.text.is_empty() {

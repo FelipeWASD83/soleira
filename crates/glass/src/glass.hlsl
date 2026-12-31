@@ -7,8 +7,10 @@ cbuffer Frame : register(b0) {
     float4 look;     // exposure, already in sRGB values, where the drawing starts in the monitor
     float4 desk;     // size of the monitor, presence, light mode (0 dark glass, 1 light glass)
     float4 boxes[4]; // centre and half size
-    float4 shape[4]; // radius, corner exponent, glow, -
+    float4 shape[4]; // radius, corner exponent, glow, how clear
     float4 glow[4];  // where the touch is
+    float4 own[4];   // how much it bends, frost (as a blur level), how much color, how strong the light on its rim is
+    float4 hue[4];   // a color of its own, and how much it takes the place of the common one
     float4 a;        // bevel, depth, frost (blur level over a busy place), how clear
     float4 b;        // dispersion, light x, light y, melting distance
     float4 c;        // shadow size, shadow strength, where the second colour starts to come and where it is alone
@@ -202,6 +204,24 @@ float slim(float2 p) {
     return clamp(sum / weight, 0.2, 1.0);
 }
 float bell(float x) { return exp(-x * x); }
+// What the piece around p is made of. Where two of them flow together, so does this.
+float4 made_of(float2 p, out float4 color, out float clear) {
+    float4 sum = 0.0;
+    float weight = 0.0;
+    color = 0.0;
+    clear = 0.0;
+    int n = (int)res.w;
+    [loop] for (int i = 0; i < n; i++) {
+        float w = exp(-max(rounded(p, boxes[i], shape[i].x, shape[i].y), 0.0) / (3.0 * res.z)) + 1e-5;
+        sum += own[i] * w;
+        color += hue[i] * w;
+        clear += shape[i].w * w;
+        weight += w;
+    }
+    color /= weight;
+    clear /= weight;
+    return sum / weight;
+}
 
 // Dark glass. A dark place gains light by multiplying, so black stays black and what shines there shines more. A bright
 // place is held down until white text reads on it; pastels go to a cool smoke instead of a dirty version of themselves.
@@ -224,10 +244,10 @@ float3 dark_body(float3 k, float3 wide, float plain) {
     k *= pow(held / max(light, 1e-5), 1.0 / 2.2);
     return k + float3(0.017, 0.019, 0.023);
 }
-float3 pale_body(float3 k, float3 wide, float t) {
+float3 pale_body(float3 k, float3 wide, float t, float clear) {
     float3 milk = lerp(0.985, wide / max(top(wide), 0.05), 0.10);
     // the milk comes in right after the rim: the date is written close to it
-    return lerp(grey(k, 1.35), milk, lerp(0.26, 0.64, smoothstep(0.0, 0.42, t)) * (1.0 - 0.72 * a.w));
+    return lerp(grey(k, 1.35), milk, lerp(0.26, 0.64, smoothstep(0.0, 0.42, t)) * (1.0 - 0.86 * clear));
 }
 
 // The bar at p, without looking at its outline: the lens calls it too, for places that are bent.
@@ -238,13 +258,16 @@ float3 body(float2 p) {
     float2 n = nn.xy;
     float inside = max(-d, 0.0);
     float thin = slim(p), bevel = a.x * thin;
+    float4 color;
+    float clear;
+    float4 made = made_of(p, color, clear);
     float t = saturate(inside / bevel);
     float plain = smoothstep(0.0, 1.0, t);
     float4 wide = cubic(p / res.xy, 5.0);
     // a quiet wallpaper stays sharp enough to be seen; text and windows melt into colour
     float busy = smoothstep(0.05, 0.24, sqrt(max(wide.a - lum(wide.rgb) * lum(wide.rgb), 0.0)));
-    float level = lerp(min(a.z, 1.9), a.z, busy) * lerp(0.12, 1.0, smoothstep(0.15, 1.0, t));
-    float2 bend = snell(n, t) * a.y * thin * nn.z;
+    float level = lerp(min(made.y, 1.9), made.y, busy) * lerp(0.12, 1.0, smoothstep(0.15, 1.0, t));
+    float2 bend = snell(n, t) * a.y * made.x * thin * nn.z;
     float3 k;
     if (length(bend) < 0.6 * px) k = back(p + bend, level);
     else {
@@ -260,16 +283,17 @@ float3 body(float2 p) {
     float l = lum(k);
     // colour from the surroundings spills onto the surface
     float3 around = back(p + n * 30.0 * px, 5.0);
-    float3 dark = lerp(dark_body(k, wide.rgb, plain), k * 0.90 + 0.055, a.w) + max(around - lum(around), 0.0) * 0.14;
-    k = lerp(dark, pale_body(k, wide.rgb, t), desk.w);
-    float3 hue = lerp(tint.rgb, tint_to.rgb, saturate(((tint_to.w > 0.5 ? p.y : p.x) - c.z) / max(c.w - c.z, 1.0)));
-    k = lerp(k, hue * (0.93 + 0.22 * l) + 0.04 * l, tint.a * lerp(0.82, 1.0, plain));
+    float3 dark = lerp(dark_body(k, wide.rgb, plain), k * 0.90 + 0.055, clear) + max(around - lum(around), 0.0) * 0.14;
+    k = lerp(dark, pale_body(k, wide.rgb, t, clear), desk.w);
+    float3 common = lerp(tint.rgb, tint_to.rgb, saturate(((tint_to.w > 0.5 ? p.y : p.x) - c.z) / max(c.w - c.z, 1.0)));
+    common = lerp(common, color.rgb, color.a);
+    k = lerp(k, common * (0.93 + 0.22 * l) + 0.04 * l, made.z * lerp(0.82, 1.0, plain));
 
     // the lamp hangs to the left and above; what it loses at the top right comes back at the bottom
     float u = along(p);
     float lamp = 0.24 + 1.10 * bell((u + 0.52) / 0.48), back_lamp = 0.16 + 1.10 * bell((u - 0.58) / 0.42);
     float facing_it = dot(n, b.yz) * nn.z;
-    float a1 = pow(max(facing_it, 0.0), 1.7) * lamp, a2 = pow(max(-facing_it, 0.0), 2.1) * back_lamp;
+    float a1 = pow(max(facing_it, 0.0), 1.7) * lamp * made.w, a2 = pow(max(-facing_it, 0.0), 2.1) * back_lamp * made.w;
 
     // roundness: light gathers under the lit edge, a shade behind the other one
     float deep = exp(-inside / (0.42 * bevel));
@@ -290,8 +314,8 @@ float3 body(float2 p) {
     float3 mirror = back(p + n * 14.0 * px, 2.6);
     float glint = lum(mirror);
     float3 shine = lerp(1.0, mirror / max(top(mirror), 0.08), 0.35);
-    float rim = hair * (0.075 + 0.80 * a1 + 0.62 * a2) + halo * (0.012 + 0.21 * a1 + 0.17 * a2);
-    return k + (shine * rim + mirror * hair * (0.30 + 0.55 * saturate(1.0 - 3.0 * glint))) * (1.0 - 0.45 * k);
+    float rim = hair * (0.075 * made.w + 0.80 * a1 + 0.62 * a2) + halo * (0.012 * made.w + 0.21 * a1 + 0.17 * a2);
+    return k + (shine * rim + mirror * hair * min(made.w, 1.4) * (0.30 + 0.55 * saturate(1.0 - 3.0 * glint))) * (1.0 - 0.45 * k);
 }
 
 // A drop lying on the bar: bends the bar itself, with everything the bar was already bending.

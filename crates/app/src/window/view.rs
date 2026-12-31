@@ -9,7 +9,7 @@ use crate::mine::Pick;
 use crate::palette::Palette;
 use crate::preview;
 use crate::scene::Scene;
-use crate::style::{Adjust, Around, Color, OWN, SCALES, Style, corner, deep, readable};
+use crate::style::{Adjust, Around, Color, OWN, SCALES, SPACES, biggest, Style, corner, deep, readable};
 use crate::tray::colors;
 use crate::update::{Now, Release};
 use crate::words::Lang;
@@ -980,23 +980,64 @@ impl View {
         let deep = deep(Side::Bottom, self.config.corner.two());
         let now = corner(l.style, &a, 48.0, deep);
         let own = corner(l.style, &Adjust { tray_height: None, ..a }, 48.0, deep);
-        y = self.value(t("Tamanho", "Size"), "%", x, y, w, a.tray_scale, 1.0, SCALES, |a, v| a.tray_scale = v);
+        let alone = l.style.islands();
+        let head = |v: &mut Self, name: &str, y: f32| {
+            v.c.text(name, Font::Title, 14.0, v.ui.t.ink, [x, y + 4.0, w, 24.0], At::Left);
+            y + 34.0
+        };
+        y = head(self, t("Tamanho e lugar", "Size and place"), y - 4.0);
+        y = self.value(t("Tamanho", "Size"), "%", x, y, w, a.tray_scale.map(|_| now.scale), 1.0, [SCALES[0], (biggest(48.0, deep) * 100.0).floor() / 100.0], |a, v| a.tray_scale = v);
+        y = self.value(t("Espaço entre as partes", "Room between the parts"), " px", x, y, w, a.tray_space, 0.0, SPACES, |a, v| a.tray_space = v);
         // as far as the programs in the middle, on the monitor that is being changed
         let far = self.here.get(self.target()).map_or(1000.0, |m| (m.rect.right - m.rect.left) as f32 / m.scale / 2.0 - 250.0).clamp(200.0, 1200.0);
         y = self.value(t("Distância da ponta", "Distance from the end"), " px", x, y, w, a.tray_gap, gap, [0.0, far], |a, v| a.tray_gap = v);
         y = self.value(t("Subir ou descer", "Up or down"), " px", x, y, w, a.tray_lift.map(|_| now.lift), 0.0, now.lifts, |a, v| a.tray_lift = v);
-        if l.style.islands() {
-            let text = if l.style.glass() { t("Vidro atrás dele", "Glass behind it") } else { t("Fundo atrás dele", "Background behind it") };
+        if self.config.corner.two() {
+            let th = self.ui.t;
+            y += self.c.lines(t("Relógio com data, ou o teclado, têm duas linhas e enchem a barra antes. Sem eles o tamanho vai até 200%.", "The clock with its date, or the keyboard, have two lines and fill the bar sooner. Without them the size goes up to 200%."), 12.5, Some(th.dim), x, y - 6.0, w) + 8.0;
+        }
+        if alone {
+            let glass = l.style.glass();
+            y = head(self, if glass { t("Vidro", "Glass") } else { t("Fundo", "Background") }, y);
+            let text = if glass { t("Vidro atrás dele", "Glass behind it") } else { t("Fundo atrás dele", "Background behind it") };
             if self.ui.switch(&self.c, id("tray glass", 0), [x, y, w, 30.0], text, now.glass) {
                 self.adjust(true, |a| a.tray_glass = now.glass.then_some(false));
             }
             y += 38.0;
             if now.glass {
-                y = self.value(t("Altura do fundo", "Background height"), " px", x, y, w, a.tray_height, own.height.round(), [28.0, 46.0], |a, v| a.tray_height = v);
-                y = self.value(t("Cantos do fundo", "Background corners"), " px", x, y, w, a.tray_corners, corners.min(23.0), [0.0, 23.0], |a, v| a.tray_corners = v);
+                y = self.value(t("Altura", "Height"), " px", x, y, w, a.tray_height, own.height.round(), [20.0, 46.0], |a, v| a.tray_height = v);
+                y = self.value(t("Cantos", "Corners"), " px", x, y, w, a.tray_corners, corners.min(23.0), [0.0, 23.0], |a, v| a.tray_corners = v);
                 y = self.value(t("Folga antes dos ícones", "Room before the icons"), " px", x, y, w, a.tray_pad, 9.0, [0.0, 40.0], |a, v| a.tray_pad = v);
+                y = self.value(t("Folga depois dos ícones", "Room after the icons"), " px", x, y, w, a.tray_tail, 0.0, [0.0, 40.0], |a, v| a.tray_tail = v);
+            }
+            if now.glass && glass {
+                y = self.value(t("Transparência", "Transparency"), "%", x, y, w, a.tray_clear, 0.0, [0.0, 1.0], |a, v| a.tray_clear = v);
+                y = self.value(t("Força do vidro", "Glass refraction"), "%", x, y, w, a.tray_refraction, a.refraction.unwrap_or(1.0), [0.0, 2.0], |a, v| a.tray_refraction = v);
+                y = self.value(t("Desfoque", "Blur"), "", x, y, w, a.tray_blur, a.blur.unwrap_or(9.0), [0.0, 30.0], |a, v| a.tray_blur = v);
+                y = self.value(t("Luz da borda", "Light on the edge"), "%", x, y, w, a.tray_shine, 1.0, [0.0, 2.0], |a, v| a.tray_shine = v);
+                let th = self.ui.t;
+                self.c.text(t("Cor", "Color"), Font::Text, 13.5, th.ink, [x, y, w, 20.0], At::Left);
+                let all: Vec<Option<Color>> = [None].into_iter().chain(colors().into_iter().map(Some)).collect();
+                let (picked, named) = self.swatches("tray swatch", &all, a.tray_color, t("A mesma da doca", "The same as the dock"), x, y + 24.0, w);
+                if let Some(c) = picked {
+                    self.adjust(true, |a| a.tray_color = c);
+                }
+                self.c.text(named.unwrap_or(""), Font::Text, 13.0, th.dim, [x, y + 62.0, w, 20.0], At::Left);
+                y += 90.0;
+                if a.tray_color.or(a.color).is_some() {
+                    y = self.value(t("Força da cor", "Strength of the color"), "%", x, y, w, a.tray_opacity, a.opacity.unwrap_or(0.35), [0.1, 1.0], |a, v| a.tray_opacity = v);
+                }
+            }
+            if !now.glass {
+                y = self.value(t("Névoa que segura a leitura", "Haze that keeps it readable"), "%", x, y, w, a.tray_halo, 1.0, [0.0, 1.0], |a, v| a.tray_halo = v);
             }
         }
+        let text = t("Canto como veio", "Corner as it came");
+        let wide = self.ui.wide(&self.c, text);
+        if self.ui.button(&self.c, id("default corner", 0), [x, y, wide, 32.0], text, Kind::Plain, a.without_corner() != a) {
+            self.adjust(true, |a| *a = a.without_corner());
+        }
+        y += 44.0;
         let th = self.ui.t;
         self.c.text(t("O que aparece", "What it shows"), Font::Title, 14.0, th.ink, [x, y + 4.0, w, 24.0], At::Left);
         y += 34.0;
@@ -1023,19 +1064,14 @@ impl View {
         y + 4.0 + self.c.lines(t("Vale para todos os monitores e estilos. O que você desliga continua funcionando pelos atalhos do Windows: Win+A, Win+N.", "It is the same on every monitor and style. What you turn off still works with the shortcuts of Windows: Win+A, Win+N."), 12.5, Some(th.dim), x, y + 4.0, w)
     }
 
-    fn color(&mut self, x: f32, mut y: f32, w: f32) -> f32 {
-        let th = self.ui.t;
-        let lang = self.lang;
-        let t = |pt, en| lang.t(pt, en);
-        let l = self.look();
-        let a = l.adjusted();
+    /// A row of colors: the one that was picked now, and the name to say under it.
+    #[allow(clippy::too_many_arguments)]
+    fn swatches(&mut self, key: &str, all: &[Option<Color>], now: Option<Color>, none: &'static str, x: f32, y: f32, w: f32) -> (Option<Option<Color>>, Option<&'static str>) {
+        let (th, lang) = (self.ui.t, self.lang);
         let around = self.around_of(self.target());
-        let own = l.style == Style::Color;
-        let now = a.color.or(own.then_some(OWN));
-        let all: Vec<Option<Color>> = (!own).then_some(None).into_iter().chain(colors().into_iter().map(Some)).collect();
         let pitch = w / all.len() as f32;
         let r = (pitch / 2.0 - 3.0).min(14.0);
-        let mut named = None;
+        let (mut named, mut picked) = (None, None);
         // as the bar shows it: dark or light enough for the text over it
         let pair = |c: Color| match c {
             Color::Windows => (around.accent, around.accent),
@@ -1045,7 +1081,7 @@ impl View {
         };
         for (i, c) in all.iter().enumerate() {
             let (cx, cy) = (x + pitch * (i as f32 + 0.5), y + 16.0);
-            let touch = self.ui.touch(id("swatch", i), [cx - pitch / 2.0, y, pitch, 32.0]);
+            let touch = self.ui.touch(id(key, i), [cx - pitch / 2.0, y, pitch, 32.0]);
             match c {
                 Some(c) => {
                     let (a, b) = pair(*c);
@@ -1060,7 +1096,7 @@ impl View {
                     self.c.text("\u{e711}", Font::Icon, 10.0, th.dim, [cx - r, cy - r, 2.0 * r, 2.0 * r], At::Middle);
                 }
             }
-            let name = if c.is_none() { t("Sem cor", "No color") } else { lang.color(i - (!own) as usize) };
+            let name = if c.is_none() { none } else { lang.color(i - all[0].is_none() as usize) };
             if *c == now {
                 self.c.line([cx - r - 3.0, cy - r - 3.0, 2.0 * r + 6.0, 2.0 * r + 6.0], r + 3.0, th.warm, 1.0, 2.0);
                 named = named.or(Some(name));
@@ -1072,9 +1108,32 @@ impl View {
                 self.c.line([cx - r - 5.0, cy - r - 5.0, 2.0 * r + 10.0, 2.0 * r + 10.0], r + 5.0, th.ink, 1.0, 2.0);
             }
             if touch.clicked && *c != now {
-                let c = c.filter(|c| !(own && *c == OWN));
-                self.adjust(true, |a| a.color = c);
+                picked = Some(*c);
             }
+        }
+        (picked, named)
+    }
+    fn color(&mut self, x: f32, mut y: f32, w: f32) -> f32 {
+        let th = self.ui.t;
+        let lang = self.lang;
+        let t = |pt, en| lang.t(pt, en);
+        let l = self.look();
+        let a = l.adjusted();
+        let around = self.around_of(self.target());
+        let own = l.style == Style::Color;
+        let now = a.color.or(own.then_some(OWN));
+        let all: Vec<Option<Color>> = (!own).then_some(None).into_iter().chain(colors().into_iter().map(Some)).collect();
+        // as the bar shows it: dark or light enough for the text over it
+        let pair = |c: Color| match c {
+            Color::Windows => (around.accent, around.accent),
+            Color::Wallpaper => around.paper.unwrap_or((th.plate, th.edge)),
+            Color::Plain(a) => (a, a),
+            Color::Blend(a, b) => (a, b),
+        };
+        let (picked, named) = self.swatches("swatch", &all, now, t("Sem cor", "No color"), x, y, w);
+        if let Some(c) = picked {
+            let c = c.filter(|c| !(own && *c == OWN));
+            self.adjust(true, |a| a.color = c);
         }
         y += 38.0;
         self.c.text(named.unwrap_or(t("Sua mistura", "Your own mix")), Font::Text, 13.0, th.dim, [x, y, w, 20.0], At::Left);
@@ -1262,6 +1321,10 @@ impl View {
         if start.own {
             if self.ui.switch(&self.c, id("start key", 0), [x, y, w, 30.0], t("Abrir com a tecla Windows", "Open with the Windows key"), start.key) {
                 self.change(None, |c, _, _| c.start.key = !start.key);
+            }
+            y += 34.0;
+            if self.ui.switch(&self.c, id("start glass", 0), [x, y, w, 30.0], t("Iniciar de vidro líquido, nos estilos de vidro", "Liquid glass Start, on the glass styles"), start.glass) {
+                self.change(None, |c, _, _| c.start.glass = !start.glass);
             }
             y += 34.0;
         }

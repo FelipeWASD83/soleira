@@ -68,9 +68,9 @@ impl Clock {
     pub fn hidden(&self) -> u32 {
         Thing::ALL.into_iter().filter(|t| !self.shows(*t)).fold(0, |all, t| all | t.bit())
     }
-    /// The time over the date.
+    /// Something in it has two lines: the time over the date, or the language over its keyboard.
     pub fn two(&self) -> bool {
-        self.shows(Thing::Clock) && self.shows(Thing::Date)
+        self.shows(Thing::Clock) && self.shows(Thing::Date) || self.shows(Thing::Keyboard)
     }
 }
 /// The Start menu.
@@ -81,10 +81,12 @@ pub struct Start {
     pub own: bool,
     /// and the key of Windows too
     pub key: bool,
+    /// ours is of glass, where the dock is
+    pub glass: bool,
 }
 impl Default for Start {
     fn default() -> Start {
-        Start { own: true, key: true }
+        Start { own: true, key: true, glass: true }
     }
 }
 /// What all the docks share.

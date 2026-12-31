@@ -1,7 +1,8 @@
 //! Which taskbars there are, where, and whether something lies over them.
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
-use windows::Win32::Graphics::Gdi::{HMONITOR, MONITOR_DEFAULTTONEAREST, MonitorFromWindow};
+use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint, MonitorFromWindow};
+use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::*;
 
@@ -93,6 +94,32 @@ pub fn is_bar(h: HWND) -> bool {
     let mut name = [0u16; 32];
     let n = unsafe { GetClassNameW(h, &mut name) } as usize;
     matches!(String::from_utf16_lossy(&name[..n]).as_str(), "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
+}
+
+/// The window of the hidden icons opens in the middle of its arrow, wherever that is, and with little left in the corner of the
+/// clock half of it would be out of the monitor. Brings it in, as far from the end as Windows leaves its own.
+pub fn keep_whole(h: HWND) {
+    let mut name = [0u16; 48];
+    let n = unsafe { GetClassNameW(h, &mut name) } as usize;
+    if String::from_utf16_lossy(&name[..n]) != "TopLevelWindowForOverflowXamlIsland" {
+        return;
+    }
+    let (mut r, mut m) = (RECT::default(), MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() });
+    unsafe {
+        let _ = GetWindowRect(h, &mut r);
+        // the arrow is always on the monitor, and so is the middle
+        let on = MonitorFromPoint(POINT { x: r.left.midpoint(r.right), y: r.top.midpoint(r.bottom) }, MONITOR_DEFAULTTONEAREST);
+        if r.right - r.left < 8 || !GetMonitorInfoW(on, &mut m).as_bool() {
+            return;
+        }
+        let far = (12.0 * GetDpiForWindow(h) as f32 / 96.0).round() as i32;
+        let by = |a: i32, b: i32, lo: i32, hi: i32| if b > hi - far { hi - far - b } else if a < lo + far { lo + far - a } else { 0 };
+        let (x, y) = (by(r.left, r.right, m.rcMonitor.left, m.rcMonitor.right), by(r.top, r.bottom, m.rcMonitor.top, m.rcMonitor.bottom));
+        if (x, y) != (0, 0) {
+            // the Explorer may be busy, and nobody here waits for it
+            let _ = SetWindowPos(h, None, r.left + x, r.top + y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS);
+        }
+    }
 }
 
 fn cloaked(h: HWND) -> bool {

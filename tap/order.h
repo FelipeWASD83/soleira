@@ -23,6 +23,7 @@ struct Corner {
     float along;         // how far from the end of the bar
     float across;        // and from the middle of it, down or right
     float room;          // from the end of the bar until what it must not reach; 0 is no limit
+    float space;         // more room between the parts, before the scale; less when it is negative
     // written by the piece
     volatile float placed; // the distance it has, after the limit
     volatile float length; // what is left of it, before the scale; -1 while it is not known

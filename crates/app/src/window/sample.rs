@@ -6,7 +6,7 @@ use crate::dock::{Sizes, fit};
 use crate::effect::{support, wash};
 use crate::ink::{bake, margin, small};
 use crate::style::{Adjust, Around, Room, Style, TRAY, corner, deep, plan};
-use soleira_glass::material::{Behind, Look, Material, Piece};
+use soleira_glass::material::{Behind, Look, Material, Own, Piece};
 use soleira_shell::bars::Side;
 use soleira_shell::icon::Icon;
 use std::collections::HashMap;
@@ -169,13 +169,14 @@ impl Painter {
                 let front = c.gpu.texture(pw, ph, DXGI_FORMAT_B8G8R8A8_UNORM, 1)?;
                 let tall = boxes.first().map_or(42.0, |b| b.0[3]);
                 let mut look = Look::bar(tall);
-                look.depth *= g.refraction;
                 look.frost = g.frost;
                 look.tint = g.tint;
                 look.tint_to = g.tint_to;
                 look.ends = ends.map(|v| v * z);
                 look.pale = light as u8 as f32;
-                let pieces: Vec<Piece> = boxes.iter().map(|(b, r)| Piece::new([b[0] * z, b[1] * z, (b[0] + b[2]) * z, (b[1] + b[3]) * z], (r * z).max(1.0))).collect();
+                let common = Own { refraction: g.refraction, frost: g.frost, shine: 1.0, clear: 0.0, tint: g.tint, alone: 0.0 };
+                let of_clock = plan.pieces[TRAY].filter(|_| !plan.hollow).map(|t| [t[0], t[1], t[2] - t[0], t[3] - t[1]]);
+                let pieces: Vec<Piece> = boxes.iter().map(|(b, r)| Piece::new([b[0] * z, b[1] * z, (b[0] + b[2]) * z, (b[1] + b[3]) * z], (r * z).max(1.0)).made_of(if of_clock == Some(*b) { g.tray } else { common })).collect();
                 self.material.draw(&c.gpu, &front.levels[0], (pw, ph), z, &Behind { strip: &back, from: [0.0, 0.0], linear: None }, &pieces, &look, None, &[], 1.0, true)?;
                 Some(c.over(&front)?)
             }

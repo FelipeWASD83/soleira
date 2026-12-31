@@ -60,6 +60,11 @@ com a placa livre. Resultados e números em `docs/pesquisa-barra-de-tarefas.md`:
   `style.rs`, e `config.corner.hide` vale para todos os monitores e estilos. Parte que some fica com escala 0,001 estacionada na ponta: com
   escala 0 a acessibilidade continua dizendo o tamanho antigo. O conteúdo não sai da faixa da barra, e os painéis de som e calendário do
   Windows continuam abrindo no canto de sempre. Bateria: `corner` (`old` começa com a DLL antiga dentro, `dark`).
+  Desde a 1.2.0 ele tem vidro próprio: `Own` em `glass/src/material.rs` (por peça, no `own`/`hue`/`shape.w` do cbuffer), campos `tray_*` do
+  `Adjust`, e `biggest` limita o tamanho ao que cabe (com duas linhas, relógio com data ou teclado, bem menos que 200%). A bateria é `corner-glass`.
+  A janela dos ícones ocultos abre centrada na seta e saía da tela: `keep_whole` em `bars.rs` a traz de volta (bateria `overflow`).
+- **Menu Iniciar de vidro (1.2.0):** `menu/glaze.rs`. A placa nasce numa thread; o fosco fica por baixo até o vidro ter visto o fundo (~100 ms).
+  Só com estilo de vidro naquele monitor, transparência do Windows ligada e `start.glass`. Bateria `start-glass [dark]`. O processo do menu fica com ~85 MB.
 - **Ícones de vidro (1.1.0):** `shell/src/glaze.rs` separa a placa e a figura do ícone que o programa já tem e desenha as duas em vidro.
   **Nem todo ícone leva placa** (dono, 31/12/2026: "tira a placa dos apps do windows e do icone do windows"): o que é do Windows (`behind`,
   também pelo destino do atalho) e toda figura com forma própria saem por `thing`, com o vidro no próprio desenho. Placa só para quem já tem, para
@@ -158,4 +163,7 @@ com a placa livre. Resultados e números em `docs/pesquisa-barra-de-tarefas.md`:
 - `WM_ACTIVATE` pode chegar no meio de um desenho, com o estado emprestado: anotar (`LEFT`) e fechar depois.
 - Na `falls`, o caso `f-held` às vezes reprova com o desenho da doca ainda na tela: é o depurador segurando a thread que tem a janela.
   A barra em si volta. Olhar a foto antes de julgar.
+- Uma bateria por vez no Sandbox: a que passa de 2 min continua rodando em segundo plano e estraga a seguinte (`falls` leva ~2 min).
+- DLL nova com o Sandbox já aberto: a velha fica presa no Explorer de lá e o programa diz `the piece: no answer`, com a doca sem nascer e as
+  outras linhas dando `ok` à toa. Reiniciar o Explorer da caixa e apagar `C:\proof\soleira_tap.dll` antes.
 - A DLL vale para todas as barras de uma vez: não existe "original do Windows" só num monitor.

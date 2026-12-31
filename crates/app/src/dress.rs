@@ -6,7 +6,7 @@ use crate::pane::{Pane, Picture};
 use crate::style::*;
 use soleira_glass::eye::{self, Eye};
 use soleira_glass::gpu::{Gpu, Tex};
-use soleira_glass::material::{Behind, Look, Material, Piece};
+use soleira_glass::material::{Behind, Look, Material, Own, Piece};
 use soleira_glass::monitor::Monitor;
 use soleira_glass::spring::Spring;
 use soleira_glass::surface::Chain;
@@ -65,6 +65,7 @@ pub struct Dress {
     corner: Spring,
     /// 0 to 1: how much of the drawing behind the clock went away
     hollow: Spring,
+    halo: Spring,
     /// how far from its end the corner of the bar really is, in units, and what is hidden in it
     shift: f32,
     deep: f32,
@@ -75,6 +76,8 @@ pub struct Dress {
     refraction: Spring,
     haze: Spring,
     stain: [Spring; 7],
+    /// what the piece of the clock is made of: bend, frost, shine, color, how much of it, whether it is its own, and how clear
+    tray: [Spring; 9],
     glazing: Option<Glazing>,
     looks: u32,
     /// the background of Windows is out of the way
@@ -151,6 +154,7 @@ impl Dress {
             radius: px(0.0),
             corner: px(0.0),
             hollow: part(0.0),
+            halo: part(1.0),
             shift: 0.0,
             deep: deep(side, true),
             levels: [part(0.0); 12],
@@ -159,6 +163,7 @@ impl Dress {
             refraction: part(1.0),
             haze: part(9.0),
             stain: [part(0.0); 7],
+            tray: [part(1.0), part(9.0), part(1.0), part(0.0), part(0.0), part(0.0), part(0.0), part(0.0), part(0.0)],
             glazing: None,
             looks: 0,
             bare: false,
@@ -217,9 +222,10 @@ impl Dress {
         self.radius.jump(old.radius.x);
         self.corner.jump(old.corner.x);
         self.hollow.jump(old.hollow.x);
+        self.halo.jump(old.halo.x);
         (self.shift, self.deep) = (old.shift, old.deep);
         self.levels = old.levels;
-        (self.pale, self.refraction, self.haze, self.stain) = (old.pale, old.refraction, old.haze, old.stain);
+        (self.pale, self.refraction, self.haze, self.stain, self.tray) = (old.pale, old.refraction, old.haze, old.stain, old.tray);
         self.aim();
         let _ = self.paint();
     }
@@ -257,7 +263,7 @@ impl Dress {
         let room = self.room();
         let end = room.bar[up as usize + 2];
         let stop = room.dock.into_iter().chain(room.programs.iter().skip(room.dock.is_some() as usize).copied()).map(|p| p[up as usize + 2]).fold(room.bar[up as usize].midpoint(end), f32::max);
-        tap::Corner { wide: wide as u32, tall: tall as u32, scale: c.scale, along: c.along, across: c.lift * self.side.inward(), room: if c.along > 0.0 { (end - stop - NEAR).max(1.0) } else { 0.0 }, ..Default::default() }
+        tap::Corner { wide: wide as u32, tall: tall as u32, scale: c.scale, along: c.along, across: c.lift * self.side.inward(), space: self.adjust.tray_space.unwrap_or(0.0), room: if c.along > 0.0 { (end - stop - NEAR).max(1.0) } else { 0.0 }, ..Default::default() }
     }
     /// How far from the end it really is.
     pub fn shifted(&mut self, by: f32) {
@@ -511,6 +517,7 @@ impl Dress {
         self.radius.to = plan.radius * k;
         self.corner.to = plan.round_of(TRAY) * k;
         self.hollow.to = plan.hollow as u8 as f32;
+        self.halo.to = plan.halo;
         let mut l = plan.levels;
         if !self.bare {
             // the bar of Windows still covers everything but the shadow
@@ -522,6 +529,8 @@ impl Dress {
             self.refraction.to = g.refraction;
             self.haze.to = g.frost;
             self.stain.iter_mut().zip(g.tint.into_iter().chain(g.tint_to)).for_each(|(s, v)| s.to = v);
+            let o = &g.tray;
+            self.tray.iter_mut().zip([o.refraction, o.frost, o.shine, o.tint[0], o.tint[1], o.tint[2], o.tint[3], o.alone, o.clear]).for_each(|(s, v)| s.to = v);
         }
         (self.moving, self.fading) = (true, false);
         self.weigh();
@@ -537,7 +546,7 @@ impl Dress {
     }
 
     fn shapes(&mut self) -> impl Iterator<Item = &mut Spring> {
-        self.edges.iter_mut().flatten().chain([&mut self.rise, &mut self.radius, &mut self.corner, &mut self.hollow, &mut self.glass, &mut self.pale, &mut self.refraction, &mut self.haze])
+        self.edges.iter_mut().flatten().chain([&mut self.rise, &mut self.radius, &mut self.corner, &mut self.hollow, &mut self.halo, &mut self.glass, &mut self.pale, &mut self.refraction, &mut self.haze]).chain(&mut self.tray)
     }
     /// Goes there at once.
     pub fn land(&mut self) {
@@ -646,7 +655,7 @@ impl Dress {
         let pieces = self.pieces();
         let free = free(&pieces);
         let plate = self.dock.as_ref().map_or(([0.0; 4], 0.0, 0.0), Dock::plate);
-        let p = Picture { pieces, free, radius: self.rounds(), levels, glass: self.glass.x, hollow: self.hollow.x, plate, ends: self.ends() };
+        let p = Picture { pieces, free, radius: self.rounds(), levels, glass: self.glass.x, hollow: self.hollow.x, halo: self.halo.x, plate, ends: self.ends() };
         self.pane.paint(&p)
     }
 
@@ -768,10 +777,12 @@ impl Dress {
         }
         let lens = self.dock.as_ref().and_then(Dock::lens);
         let mut look = Look::bar(tall);
-        look.depth *= self.refraction.x;
         look.frost = self.haze.x;
         look.tint = std::array::from_fn(|i| self.stain[i].x);
         look.tint_to = std::array::from_fn(|i| self.stain[4 + i].x);
+        let common = Own { refraction: self.refraction.x, frost: look.frost, shine: 1.0, clear: look.clear, tint: look.tint, alone: 0.0 };
+        let t = self.tray.map(|s| s.x);
+        let of_clock = Own { refraction: t[0], frost: t[1], shine: t[2], tint: [t[3], t[4], t[5], t[6]], alone: t[7], clear: t[8] };
         (look.ends, look.upright) = (ends, self.side.upright());
         look.pale = self.pale.x;
         // what is already inside another piece would swell its outline
@@ -783,7 +794,7 @@ impl Dress {
             let e = (r[2] - r[0]).min(r[3] - r[1]) / 2.0 * self.hollow.x;
             *r = [r[0] + e, r[1] + e, r[2] - e, r[3] - e];
         }
-        let shapes: Vec<Piece> = pieces.iter().zip(free).zip(rounds).filter_map(slim).filter(|(r, _)| r[2] - r[0] > 0.5 && r[3] - r[1] > 0.5).map(|(r, round)| Piece::new(r, round.max(1.0))).collect();
+        let shapes: Vec<Piece> = pieces.iter().zip(free).zip(rounds).enumerate().filter_map(|(i, x)| slim(x).map(|(r, round)| (i, r, round))).filter(|(_, r, _)| r[2] - r[0] > 0.5 && r[3] - r[1] > 0.5).map(|(i, r, round)| Piece::new(r, round.max(1.0)).made_of(if i == TRAY { of_clock } else { common })).collect();
         if shapes.is_empty() {
             return Ok(());
         }

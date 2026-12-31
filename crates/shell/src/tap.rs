@@ -17,7 +17,7 @@ pub const BARE: u32 = 1;
 /// look for backgrounds again: a monitor came, the bar was made again
 pub const SCAN: u32 = 2;
 /// of the piece this program talks to
-const VERSION: u32 = 4;
+const VERSION: u32 = 5;
 
 /// What there is in the corner of the clock.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -59,6 +59,8 @@ pub struct Corner {
     pub across: f32,
     /// from the end of the bar until what it must not reach; 0 is no limit
     pub room: f32,
+    /// more room between the parts, before the scale
+    pub space: f32,
     /// the piece says: the distance it has, after the limit
     pub placed: f32,
     /// and what is left of it, before the scale; -1 while it does not know

@@ -61,7 +61,9 @@ com a placa livre. Resultados e números em `docs/pesquisa-barra-de-tarefas.md`:
   escala 0 a acessibilidade continua dizendo o tamanho antigo. O conteúdo não sai da faixa da barra, e os painéis de som e calendário do
   Windows continuam abrindo no canto de sempre. Bateria: `corner` (`old` começa com a DLL antiga dentro, `dark`).
 - **Ícones de vidro (1.1.0):** `shell/src/glaze.rs` separa a placa e a figura do ícone que o programa já tem e desenha as duas em vidro.
-  Nenhum logotipo mora no repositório; `BEHIND` tem só a cor da placa dos programas comuns que vêm sem placa. O contorno foi medido da imagem
+  **Nem todo ícone leva placa** (dono, 31/12/2026: "tira a placa dos apps do windows e do icone do windows"): o que é do Windows (`behind`,
+  também pelo destino do atalho) e toda figura com forma própria saem por `thing`, com o vidro no próprio desenho. Placa só para quem já tem, para
+  os poucos de `BEHIND` (navegadores, VS Code, OBS...) e para figura toda branca, que sumiria na doca clara. Nenhum logotipo mora no repositório. O contorno foi medido da imagem
   que o dono mandou (canto de 0,64 do meio lado, expoente 2,6): não mudar. Olhar com `soleira-proof glaze build/glaze/x.png side=80
   only=nome,nome` (tem os programas da pessoa: nunca no repositório). Opção `dock.glass`, ligada sem escolha; só valem na doca e no nosso Iniciar,
   porque a barra do Windows desenha os dela. Bateria: `glass-icons`.

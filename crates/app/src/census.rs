@@ -4,7 +4,7 @@ use crate::ears::{Event, Mouth};
 use crate::ink::bake;
 use soleira_shell::apps::{self, Census, Window};
 use soleira_shell::art::{self, EXPLORER, Kind, Looks, named};
-use soleira_shell::glaze::{dressed, over};
+use soleira_shell::glaze::dressed;
 use soleira_shell::icon::{self, Icon};
 use soleira_shell::parts;
 use std::collections::{HashMap, HashSet};
@@ -95,19 +95,6 @@ pub fn drawn(more: bool, accent: [f32; 3]) -> Icon {
     Icon { side: N, bits, color: base }
 }
 
-/// The Start button with no drawing picked. In glass it is four pale tiles over the color of Windows.
-pub fn start_button(accent: [f32; 3], glass: bool) -> Icon {
-    if !glass {
-        return drawn(false, accent);
-    }
-    let high = accent.iter().fold(0.05f32, |a, b| a.max(*b));
-    let k = accent.map(|v| v / high);
-    let hex = |f: &dyn Fn(f32) -> f32| k.iter().fold(0u32, |a, v| a << 8 | (f(*v).clamp(0.0, 1.0) * 255.0).round() as u32);
-    // white enough to be glass and not gray
-    let mut tiles = drawn(false, [1.0; 3]);
-    tiles.bits.chunks_exact_mut(4).for_each(|p| (0..3).for_each(|c| p[c] = (p[3] as f32 * 0.68 + p[c] as f32 * 0.32) as u8));
-    Icon { color: k, ..over(&tiles, [hex(&|v| 0.30 + 0.70 * v), hex(&|v| 0.02 + 0.76 * v)]) }
-}
 /// How one thing of Windows looks with what was picked for it.
 pub fn thing(k: Kind, name: Option<&str>, accent: [f32; 3], full: bool, glass: bool) -> Option<Icon> {
     let (key, theirs): (_, fn() -> Option<Icon>) = match k {
@@ -115,11 +102,7 @@ pub fn thing(k: Kind, name: Option<&str>, accent: [f32; 3], full: bool, glass: b
         Kind::Files => (EXPLORER, || icon::of(EXPLORER, None, None)),
         Kind::Trash => (":trash", || icon::of_path(TRASH)),
     };
-    match name.and_then(|n| art::draw(k, n, full)) {
-        Some(i) => Some(dressed(i, "", None, glass)),
-        None if k == Kind::Start => Some(start_button(accent, glass)),
-        None => theirs().map(|i| dressed(i, key, None, glass)),
-    }
+    name.and_then(|n| art::draw(k, n, full)).or_else(theirs).or_else(|| (k == Kind::Start).then(|| drawn(false, accent))).map(|i| dressed(i, key, None, glass))
 }
 
 /// All that one thing may look like, the one of Windows first, drawn in one size.
@@ -182,7 +165,7 @@ impl Room {
         let of = |k: Kind| thing(k, a.looks.get(k), a.accent, full, glass);
         for (name, more) in [(":start", false), (":more", true)] {
             let name = named(name, &a.looks);
-            let i = self.icons.entry(name.clone()).or_insert_with(|| (if more { None } else { of(Kind::Start) }).unwrap_or_else(|| dressed(drawn(more, a.accent), "", None, glass)));
+            let i = self.icons.entry(name.clone()).or_insert_with(|| (if more { None } else { of(Kind::Start) }).unwrap_or_else(|| dressed(drawn(more, a.accent), ":more", None, glass)));
             bake_all(&name, i, &mut self.sent);
         }
         let bin = named(if full { ":trash-full" } else { ":trash" }, &a.looks);

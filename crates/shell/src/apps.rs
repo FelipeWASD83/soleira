@@ -207,13 +207,14 @@ pub fn name(id: &str, file: Option<&str>) -> Option<String> {
     let n = unsafe { taken(item(id, file)?.GetDisplayName(SIGDN_NORMALDISPLAY).ok()?) }?;
     Some(n.strip_suffix(".exe").unwrap_or(&n).to_string())
 }
+/// What the shortcut of a program opens, whatever it is.
+pub fn opens(id: &str) -> Option<String> {
+    let i: IShellItem2 = item(id, None)?.cast().ok()?;
+    unsafe { taken(i.GetString(&PKEY_Link_TargetParsingPath).ok()?) }
+}
 /// The file that runs, when the program has one that others can start.
 pub fn target(id: &str, file: Option<&str>) -> Option<String> {
-    let known = || -> Option<String> {
-        let i: IShellItem2 = item(id, None)?.cast().ok()?;
-        unsafe { taken(i.GetString(&PKEY_Link_TargetParsingPath).ok()?) }
-    };
-    known().or_else(|| file.map(String::from)).filter(|p| Path::new(p).extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")) && Path::new(p).is_file())
+    opens(id).or_else(|| file.map(String::from)).filter(|p| Path::new(p).extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")) && Path::new(p).is_file())
 }
 
 fn run(what: &str, with: &str, from: Option<&str>) -> bool {

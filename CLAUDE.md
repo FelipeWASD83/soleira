@@ -17,7 +17,7 @@ com a placa livre. Resultados e números em `docs/pesquisa-barra-de-tarefas.md`:
 ## Regras que não se quebram
 
 - Só `tap/` entra no Explorer. Vidro e doca ficam no processo da Soleira.
-- `tap/` só muda opacidade, guarda o valor de antes e devolve, e repõe a forma da barra quando o programa morreu com ela recortada. **Nunca `Visibility`**: já causou laço de quedas nesta build.
+- `tap/` só muda opacidade e, no canto do relógio, `RenderTransform` (`corner.h`); guarda o valor de antes e devolve, e repõe a forma da barra quando o programa morreu com ela recortada. **Nunca `Visibility`**: já causou laço de quedas nesta build.
 - Teste que pode derrubar o Explorer roda só no Sandbox (`tools/sandbox.ps1`). A DLL só entra no Explorer do PC na versão que
   passou lá, e nunca com o TranslucentTB ligado.
 - Na tela real, só pelo `tools/tour.py` (os estilos), `tools/tour-dock.py` (as docas), `tools/tour-scene.py` (as situações e a cor) e `tools/prove.py` (as provas): eles esperam 5 minutos sem ninguém e param no primeiro toque (com a pessoa
@@ -56,6 +56,15 @@ com a placa livre. Resultados e números em `docs/pesquisa-barra-de-tarefas.md`:
 - `crates/proof`: as provas. `veil.rs` é o vidro na tela real, `dock.rs` o desenho da doca, `region.rs` corta a barra e devolve,
   `shot.rs` tira foto e filma como outro programa, `wall` põe um fundo conhecido atrás da barra e `same` compara fotos.
 - `tap/`: a DLL. `order.h` é a conversa (repetida em `crates/shell/src/tap.rs`); `test/host.cpp` é o Explorer de mentira.
+- **Canto do relógio (1.1.0):** `tap/corner.h` acha cada parte da bandeja, esconde, junta, muda de tamanho e de lugar; a conta é do `corner` em
+  `style.rs`, e `config.corner.hide` vale para todos os monitores e estilos. Parte que some fica com escala 0,001 estacionada na ponta: com
+  escala 0 a acessibilidade continua dizendo o tamanho antigo. O conteúdo não sai da faixa da barra, e os painéis de som e calendário do
+  Windows continuam abrindo no canto de sempre. Bateria: `corner` (`old` começa com a DLL antiga dentro, `dark`).
+- **Ícones de vidro (1.1.0):** `shell/src/glaze.rs` separa a placa e a figura do ícone que o programa já tem e desenha as duas em vidro.
+  Nenhum logotipo mora no repositório; `BEHIND` tem só a cor da placa dos programas comuns que vêm sem placa. O contorno foi medido da imagem
+  que o dono mandou (canto de 0,64 do meio lado, expoente 2,6): não mudar. Olhar com `soleira-proof glaze build/glaze/x.png side=80
+  only=nome,nome` (tem os programas da pessoa: nunca no repositório). Opção `dock.glass`, ligada sem escolha; só valem na doca e no nosso Iniciar,
+  porque a barra do Windows desenha os dela. Bateria: `glass-icons`.
 - `tools/`: `build.ps1` (o pacote, em `dist/`), `install.ps1` (instala e tira; vai no pacote), `publish-release.ps1` (`-BuildOnly` é o que
   o Desktop Glow usa; sem isso publica, decisão dele), `cargo-idle.ps1` (compila sem pesar), `build-tap.cmd [test]`, `test-tap.sh`, `prove.py`, `cost.py`,
   `sandbox.ps1 -Battery inside|together|open` e `in-sandbox.sh` (um comando no Sandbox já aberto), `tour.py` (os estilos na tela

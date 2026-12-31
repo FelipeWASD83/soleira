@@ -4,9 +4,10 @@
 // can reach it. The door is the official one for XAML tools ("XAML Diagnostics", xamlOM.h): Windows loads this DLL and
 // hands it the tree. It is C++ because neither that header nor Windows.UI.Xaml has a projection for Rust any more.
 //
-// It does one thing: finds the rectangles that paint the background and makes them transparent, remembering what they
-// had. It never draws, never removes and never collapses anything. When the program that asked ends, however it ends, the
-// rectangles go back to what they were. Any surprise is swallowed and counted.
+// It does two things: finds the rectangles that paint the background and makes them transparent, and gives the parts of the
+// corner of the clock another size, another place or none, all of it with transforms of the drawing (corner.h). It remembers
+// what everything had. It never draws, never removes, never collapses and never asks for another layout. When the program
+// that asked ends, however it ends, everything goes back to what it was. Any surprise is swallowed and counted.
 #include <windows.h>
 #include <ocidl.h>
 #include <xamlom.h>
@@ -15,6 +16,8 @@
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.UI.Core.h>
 #include <winrt/Windows.UI.Xaml.h>
+#include <winrt/Windows.UI.Xaml.Controls.h>
+#include <winrt/Windows.UI.Xaml.Controls.Primitives.h>
 #include <winrt/Windows.UI.Xaml.Media.h>
 #include <winrt/Windows.UI.Xaml.Shapes.h>
 #include <atomic>
@@ -30,7 +33,7 @@ using namespace soleira;
 
 // {6D7E2B54-0C3A-4B0E-9C41-5A1E5F0B7A21}
 static constexpr CLSID ME = {0x6d7e2b54, 0x0c3a, 0x4b0e, {0x9c, 0x41, 0x5a, 0x1e, 0x5f, 0x0b, 0x7a, 0x21}};
-static constexpr uint32_t VERSION = 3;
+static constexpr uint32_t VERSION = 4;
 
 #ifdef SOLEIRA_TEST
 static constexpr wchar_t PARENT[] = L"Windows.UI.Xaml.Controls.ContentControl"; // the stand-in has no taskbar classes
@@ -63,6 +66,8 @@ static void drop(Paint const* p) {
 static void oops() {
     if (page) InterlockedIncrement(&page->failed);
 }
+
+#include "corner.h"
 
 // On the thread of the taskbar.
 static bool belongs(wx::DependencyObject const& shape) {
@@ -115,6 +120,12 @@ struct Watcher : winrt::implements<Watcher, IVisualTreeServiceCallback2, winrt::
             page->found = (uint32_t)paints.size();
             return S_OK;
         }
+        if (element.Type && wcscmp(element.Type, FRAME) == 0) {
+            wf::IInspectable thing;
+            winrt::check_hresult(tools->GetIInspectableFromHandle(element.Handle, reinterpret_cast<::IInspectable**>(winrt::put_abi(thing))));
+            if (auto frame = thing.try_as<wx::FrameworkElement>()) meet(frame);
+            return S_OK;
+        }
         // hundreds of these go by: the name decides, and almost none has it
         if (!element.Name || wcsncmp(element.Name, L"Background", 10) != 0) return S_OK;
         if (wcscmp(element.Name, L"BackgroundFill") != 0 && wcscmp(element.Name, L"BackgroundStroke") != 0) return S_OK;
@@ -142,23 +153,31 @@ struct Watcher : winrt::implements<Watcher, IVisualTreeServiceCallback2, winrt::
     HRESULT STDMETHODCALLTYPE OnElementStateChanged(InstanceHandle, VisualElementState, LPCWSTR) noexcept override { return S_OK; }
 };
 
-// Every known rectangle, each on its own thread, and waits a little for them.
+// Does something on the thread of a bar, and waits a little for it.
+template <class F> static void there(winrt::Windows::UI::Core::CoreDispatcher const& home, F what) try {
+    auto done = std::make_shared<winrt::handle>(CreateEventW(nullptr, true, false, nullptr));
+    home.RunAsync(winrt::Windows::UI::Core::CoreDispatcherPriority::High, [what, done] {
+        what();
+        SetEvent(done->get());
+    });
+    WaitForSingleObject(done->get(), 1000);
+} catch (...) {
+    oops();
+}
+// Every known rectangle and every corner, each on its own thread.
 static void all(bool bare) {
     std::vector<std::shared_ptr<Paint>> list;
     {
         std::lock_guard lock(gate);
         list = paints;
     }
-    for (auto& p : list) try {
-            auto done = std::make_shared<winrt::handle>(CreateEventW(nullptr, true, false, nullptr));
-            p->home.RunAsync(winrt::Windows::UI::Core::CoreDispatcherPriority::High, [p, bare, done] {
-                dress(p, bare);
-                SetEvent(done->get());
-            });
-            WaitForSingleObject(done->get(), 1000);
-        } catch (...) {
-            oops();
-        }
+    for (auto& p : list) there(p->home, [p, bare] { dress(p, bare); });
+    std::vector<std::shared_ptr<Tray>> corners;
+    {
+        std::lock_guard lock(gate);
+        corners = trays;
+    }
+    for (auto& c : corners) there(c->home, [c] { arrange(c); });
 }
 
 // A bar that was cut down to its tray gets its whole shape back. Only when the program died: alive, it does this itself.
@@ -202,6 +221,7 @@ static void serve(winrt::com_ptr<IXamlDiagnostics> const& tools) noexcept try {
         {
             std::lock_guard lock(gate);
             std::erase_if(paints, [](auto& p) { return !p->bare; });
+            std::erase_if(trays, [](auto& c) { return !c->held; });
         }
         if (FAILED(tree->AdviseVisualTreeChange(watcher.get()))) return oops();
         tree->UnadviseVisualTreeChange(watcher.get());

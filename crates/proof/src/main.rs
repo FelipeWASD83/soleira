@@ -11,6 +11,7 @@ mod birth;
 mod cover;
 mod region;
 mod dock;
+mod glaze;
 mod ground;
 mod overlay;
 mod paper;
@@ -48,6 +49,7 @@ fn main() {
         Some("overlay") => overlay::run(&args[1..]),
         Some("bare") => bare::run(&args[1..]),
         Some("ground") => ground::run(&args[1..]),
+        Some("glaze") => glaze::run(&args[1..]),
         Some("art") => art(&args[1..]),
         Some("scene") => scene(),
         Some("play") => play::run(&args[1..]),

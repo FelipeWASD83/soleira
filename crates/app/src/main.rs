@@ -141,6 +141,13 @@ fn dress(args: &[String]) {
                 "height" => a.height = n,
                 "gap" => a.gap = n,
                 "icons" => a.icons = n,
+                "tray-height" => a.tray_height = n,
+                "tray-corners" => a.tray_corners = n,
+                "tray-pad" => a.tray_pad = n,
+                "tray-gap" => a.tray_gap = n,
+                "tray-scale" => a.tray_scale = n,
+                "tray-lift" => a.tray_lift = n,
+                "tray-glass" => a.tray_glass = (v == "off").then_some(false),
                 "music" => a.music = (v == "on").then_some(true),
                 "default" => *a = Default::default(),
                 _ => {}
@@ -165,6 +172,13 @@ fn dress(args: &[String]) {
             c.dock.wear(k, Some(v));
         }
     }
+    if let Some(v) = of("--glass-icons") {
+        c.dock.glass = Some(v != "off");
+    }
+    // what is left out of the corner of the clock; `none` shows everything
+    if let Some(list) = of("--hide") {
+        soleira_shell::tap::Thing::ALL.into_iter().for_each(|t| c.corner.show(t, !list.split(',').any(|h| h == t.name())));
+    }
     c.save();
     signal(app::RELOAD);
 }
@@ -179,7 +193,7 @@ fn main() {
         Some("--quit" | "--sair") => return quit(),
         Some("--window") => return window::run(&args[1..]),
         Some("--menu") => return menu::run(&args[1..]),
-        Some("--style" | "--monitor" | "--set" | "--when" | "--icon") => return dress(&args),
+        Some("--style" | "--monitor" | "--set" | "--when" | "--icon" | "--glass-icons" | "--hide") => return dress(&args),
         _ => {}
     }
     // one at a time; the second says hello to the first

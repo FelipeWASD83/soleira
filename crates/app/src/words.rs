@@ -122,6 +122,7 @@ words! {
     icons: "Ícones da doca", "Dock icons";
     over_windows: "Por cima das janelas", "Over the windows";
     only_covering: "Só sair se tampar algo", "Only leave when in the way";
+    glass_icons: "Ícones de vidro", "Glass icons";
     own_start: "Menu Iniciar da Soleira", "Soleira Start menu";
     hide_itself: "Esconder sozinha", "Hide by itself";
     other_title: "O TranslucentTB está vestindo a barra", "TranslucentTB is dressing the taskbar";

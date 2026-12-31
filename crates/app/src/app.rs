@@ -141,6 +141,8 @@ pub struct App {
     tray: Tray,
     tap: Tap,
     piece: Piece,
+    /// what it was last told about the corner of the clock
+    arranged: (u32, Vec<soleira_shell::tap::Corner>),
     /// the Explorer that the piece was put into
     entered: Option<u32>,
     /// how many times in a row the bar was not what is known
@@ -213,6 +215,7 @@ impl App {
                 tray,
                 tap: Tap::new()?,
                 piece: Piece::Out,
+                arranged: Default::default(),
                 entered: None,
                 strange: 0,
                 explorer: None,
@@ -429,6 +432,7 @@ impl App {
         }
         self.desk.reopen = true;
         self.serve();
+        self.set_corners();
         // what is new is on the screen only with the next frame of Windows: gone before that, for an instant there was nothing
         if !old.is_empty() {
             self.leaving.append(&mut old);
@@ -478,6 +482,7 @@ impl App {
         if self.dresses.iter().any(|d| d.dock.is_some()) {
             self.serve();
         }
+        self.set_corners();
     }
     /// Is something against a bar? It is believed after it lasts, and never while a window is in the hand of somebody.
     fn scene(&mut self) {
@@ -645,19 +650,50 @@ impl App {
         let (tap, mouth, inside) = (self.tap, self.ears.mouth.clone(), self.entered == Some(pid) && self.tap.look().alive != 0);
         let dll = std::env::current_exe().unwrap_or_default().with_file_name("soleira_tap.dll").to_string_lossy().into_owned();
         self.piece = Piece::Asked(Instant::now());
+        let (hidden, corners) = self.corners();
+        if inside {
+            tap.arrange(hidden, &corners);
+        }
+        self.arranged = (hidden, corners.clone());
         // one that is there and only took long is asked again, and nobody knocks while it is awake
         self.entered = Some(pid);
         std::thread::spawn(move || {
             let turn = if inside {
                 tap.ask(BARE | SCAN)
             } else {
-                if let Err(e) = tap.enter(pid, &dll) {
+                if let Err(e) = tap.enter(pid, &dll, hidden, &corners) {
                     return mouth.say(Event::Tap(Err(e.to_string())));
                 }
                 1
             };
             mouth.say(Event::Tap(tap.answer(turn, Duration::from_secs(8)).ok_or_else(|| "no answer".to_string())));
         });
+    }
+    /// The corner of the clock of every bar, as it should be.
+    fn corners(&mut self) -> (u32, Vec<soleira_shell::tap::Corner>) {
+        let two = self.config.corner.two();
+        (self.config.corner.hidden(), self.dresses.iter_mut().map(|d| d.corner(two)).collect())
+    }
+    /// Tells the piece when something of that changed. While it was asked for something else, that question goes first.
+    fn set_corners(&mut self) {
+        if self.piece != Piece::In {
+            return;
+        }
+        let now = self.corners();
+        if now != self.arranged {
+            if crate::noisy() {
+                log(&format!("the corner: {now:?}"));
+            }
+            self.tap.arrange(now.0, &now.1);
+            self.tap.ask(BARE);
+            self.arranged = now;
+            self.lull = LULL;
+            self.after(Later::Buttons, 60);
+        }
+        for d in &mut self.dresses {
+            let c = d.bar.rect;
+            d.shifted(self.tap.placed((c.right - c.left) as u32, (c.bottom - c.top) as u32).unwrap_or(0.0));
+        }
     }
     fn piece_answered(&mut self, answer: std::result::Result<soleira_shell::tap::Page, String>) {
         if !matches!(self.piece, Piece::Asked(_)) {
@@ -677,6 +713,7 @@ impl App {
                 }
             }
             self.serve();
+            self.set_corners();
             return self.after(Later::Glass, 0);
         }
         self.piece = if answer.is_ok() { Piece::In } else { Piece::Out };
@@ -1053,6 +1090,7 @@ impl App {
                     if changed {
                         self.serve();
                     }
+                    self.set_corners();
                     if self.lull == LULL {
                         self.look_soon();
                     }

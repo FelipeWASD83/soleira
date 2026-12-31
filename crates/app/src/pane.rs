@@ -1,7 +1,7 @@
 //! The window right behind one taskbar and everything the compositor of Windows shows in it. The frosted layers live here
 //! and need no graphics card of ours; the glass, when there is one, is one more layer on top of them.
 use crate::effect;
-use crate::style::{Levels, MOST};
+use crate::style::{Levels, MOST, TRAY};
 use soleira_glass::surface::{self, Chain};
 use std::time::Duration;
 use windows::Foundation::Numerics::{Vector2, Vector3};
@@ -26,6 +26,8 @@ pub struct Picture {
     pub radius: [f32; MOST],
     pub levels: Levels,
     pub glass: f32,
+    /// how much of the piece of the clock is only a place, with nothing drawn behind the text but a halo
+    pub hollow: f32,
     /// box, corners and strength of the plate under the program in front, where there is no glass to make a drop
     pub plate: ([f32; 4], f32, f32),
     /// where the two colors are whole, along the bar
@@ -254,7 +256,9 @@ impl Pane {
         let l = &p.levels;
         // the frost stays whole until the glass covers it all: two half layers would let the desktop through
         let under = p.glass < 0.999;
-        for (((plate, at), free), radius) in self.plates.iter().zip(&p.pieces).zip(p.free).zip(p.radius) {
+        for (i, (((plate, at), free), radius)) in self.plates.iter().zip(&p.pieces).zip(p.free).zip(p.radius).enumerate() {
+            let hollow = if i == TRAY { p.hollow } else { 0.0 };
+            let whole = 1.0 - hollow;
             let Some(r) = at else {
                 plate.body.SetIsVisible(false)?;
                 plate.line.SetIsVisible(false)?;
@@ -277,15 +281,18 @@ impl Pane {
                 v.SetOpacity(much.clamp(0.0, 1.0))
             };
             plate.body.SetIsVisible(under)?;
-            layer(&plate.frost.cast()?, l.frost)?;
+            layer(&plate.frost.cast()?, l.frost * whole)?;
             // two of them over the same place would be too much, unless the frost of the piece hides what is under it
             let once = l.frost + (1.0 - l.frost) * free;
-            layer(&plate.tint.cast()?, l.tint * once)?;
-            layer(&plate.veil.cast()?, l.veil * once)?;
-            layer(&plate.line.cast()?, l.line * free)?;
-            layer(&plate.soft.cast()?, l.soft * free * 0.69)?;
+            layer(&plate.tint.cast()?, l.tint * once * whole)?;
+            layer(&plate.veil.cast()?, l.veil * once * whole)?;
+            layer(&plate.line.cast()?, l.line * free * whole)?;
+            // this one shows under the glass too: there is no glass where it is
+            let soft = l.soft.max(hollow) * free * 0.69;
+            plate.soft.SetIsVisible((under || hollow > 0.0) && soft > 0.002)?;
+            plate.soft.SetOpacity(soft)?;
             // the glass brings a shadow of its own
-            layer(&plate.shadow.cast()?, l.shadow * free * (1.0 - p.glass))?;
+            layer(&plate.shadow.cast()?, l.shadow * free * whole * (1.0 - p.glass))?;
         }
         let (at, round, much) = p.plate;
         let much = much * (1.0 - p.glass);

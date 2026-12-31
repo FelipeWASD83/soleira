@@ -4,6 +4,7 @@ use crate::ears::{Event, Mouth};
 use crate::ink::bake;
 use soleira_shell::apps::{self, Census, Window};
 use soleira_shell::art::{self, EXPLORER, Kind, Looks, named};
+use soleira_shell::glaze::{dressed, over};
 use soleira_shell::icon::{self, Icon};
 use soleira_shell::parts;
 use std::collections::{HashMap, HashSet};
@@ -94,15 +95,36 @@ pub fn drawn(more: bool, accent: [f32; 3]) -> Icon {
     Icon { side: N, bits, color: base }
 }
 
-/// All that one thing may look like, the one of Windows first, drawn in one size.
-pub fn gallery(k: Kind, side: u32, light: bool, accent: [f32; 3], full: bool) -> Vec<(Option<&'static str>, Vec<u8>)> {
-    let windows = match k {
-        Kind::Start => Some(drawn(false, accent)),
-        Kind::Files => icon::of(EXPLORER, None, None),
-        Kind::Trash => icon::of_path(TRASH),
+/// The Start button with no drawing picked. In glass it is four pale tiles over the color of Windows.
+pub fn start_button(accent: [f32; 3], glass: bool) -> Icon {
+    if !glass {
+        return drawn(false, accent);
+    }
+    let high = accent.iter().fold(0.05f32, |a, b| a.max(*b));
+    let k = accent.map(|v| v / high);
+    let hex = |f: &dyn Fn(f32) -> f32| k.iter().fold(0u32, |a, v| a << 8 | (f(*v).clamp(0.0, 1.0) * 255.0).round() as u32);
+    // white enough to be glass and not gray
+    let mut tiles = drawn(false, [1.0; 3]);
+    tiles.bits.chunks_exact_mut(4).for_each(|p| (0..3).for_each(|c| p[c] = (p[3] as f32 * 0.68 + p[c] as f32 * 0.32) as u8));
+    Icon { color: k, ..over(&tiles, [hex(&|v| 0.30 + 0.70 * v), hex(&|v| 0.02 + 0.76 * v)]) }
+}
+/// How one thing of Windows looks with what was picked for it.
+pub fn thing(k: Kind, name: Option<&str>, accent: [f32; 3], full: bool, glass: bool) -> Option<Icon> {
+    let (key, theirs): (_, fn() -> Option<Icon>) = match k {
+        Kind::Start => (":start", || None),
+        Kind::Files => (EXPLORER, || icon::of(EXPLORER, None, None)),
+        Kind::Trash => (":trash", || icon::of_path(TRASH)),
     };
-    let ours = k.drawings().iter().map(|n| (Some(*n), art::draw(k, n, full)));
-    [(None, windows)].into_iter().chain(ours).filter_map(|(n, i)| Some((n, bake(&i?, side, light)))).collect()
+    match name.and_then(|n| art::draw(k, n, full)) {
+        Some(i) => Some(dressed(i, "", None, glass)),
+        None if k == Kind::Start => Some(start_button(accent, glass)),
+        None => theirs().map(|i| dressed(i, key, None, glass)),
+    }
+}
+
+/// All that one thing may look like, the one of Windows first, drawn in one size.
+pub fn gallery(k: Kind, side: u32, light: bool, accent: [f32; 3], full: bool, glass: bool) -> Vec<(Option<&'static str>, Vec<u8>)> {
+    std::iter::once(None).chain(k.drawings().iter().copied().map(Some)).filter_map(|n| Some((n, bake(&thing(k, n, accent, full, glass)?, side, light)))).collect()
 }
 
 struct Room {
@@ -143,8 +165,8 @@ impl Room {
         }
         if a.accent != self.accent {
             self.accent = a.accent;
-            self.icons.remove(":start");
-            self.sent.retain(|k| k.0 != ":start");
+            self.icons.retain(|k, _| !k.starts_with(":start"));
+            self.sent.retain(|k| !k.0.starts_with(":start"));
         }
         let full = apps::trash() > 0;
         let mut tiles = vec![];
@@ -156,15 +178,16 @@ impl Room {
                 }
             }
         };
-        let ours = |k: Kind| a.looks.get(&k).and_then(|n| art::draw(k, n, full));
+        let glass = a.looks.glass;
+        let of = |k: Kind| thing(k, a.looks.get(k), a.accent, full, glass);
         for (name, more) in [(":start", false), (":more", true)] {
             let name = named(name, &a.looks);
-            let i = self.icons.entry(name.clone()).or_insert_with(|| (if more { None } else { ours(Kind::Start) }).unwrap_or_else(|| drawn(more, a.accent)));
+            let i = self.icons.entry(name.clone()).or_insert_with(|| (if more { None } else { of(Kind::Start) }).unwrap_or_else(|| dressed(drawn(more, a.accent), "", None, glass)));
             bake_all(&name, i, &mut self.sent);
         }
         let bin = named(if full { ":trash-full" } else { ":trash" }, &a.looks);
         if !self.icons.contains_key(&bin)
-            && let Some(i) = ours(Kind::Trash).or_else(|| icon::of_path(TRASH))
+            && let Some(i) = of(Kind::Trash)
         {
             self.icons.insert(bin.clone(), i);
         }
@@ -174,8 +197,8 @@ impl Room {
         programs.retain_mut(|p| {
             let key = named(&p.id, &a.looks);
             if !self.icons.contains_key(&key) {
-                let i = if key == p.id { None } else { ours(Kind::Files) };
-                match i.or_else(|| icon::of(&p.id, p.file.as_deref(), p.windows.first().map(|w| w.hwnd))) {
+                let i = if p.id.eq_ignore_ascii_case(EXPLORER) { of(Kind::Files) } else { None };
+                match i.or_else(|| Some(dressed(icon::of(&p.id, p.file.as_deref(), p.windows.first().map(|w| w.hwnd))?, &p.id, p.file.as_deref(), glass))) {
                     Some(i) => {
                         self.icons.insert(key.clone(), i);
                     }

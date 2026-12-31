@@ -12,6 +12,7 @@ use soleira_glass::spring::Spring;
 use soleira_glass::surface::Chain;
 use soleira_shell::bars::{home, Bar, Side};
 use soleira_shell::parts::Parts;
+use soleira_shell::tap;
 use std::time::{Duration, Instant};
 use windows::UI::Composition::Compositor;
 use windows::Win32::Foundation::*;
@@ -23,6 +24,8 @@ const ABOVE: f32 = 40.0;
 const ABOVE_DOCK: f32 = 116.0;
 /// how far from a piece something still changes what is seen in it
 const REACH: f32 = 48.0;
+/// the corner of the clock stops this far from the programs
+const NEAR: f32 = 36.0;
 /// how often what is behind the glass is renewed; the movement of the pieces follows the monitor
 const RENEW: f32 = 60.0;
 
@@ -60,6 +63,11 @@ pub struct Dress {
     radius: Spring,
     /// of the piece of the clock
     corner: Spring,
+    /// 0 to 1: how much of the drawing behind the clock went away
+    hollow: Spring,
+    /// how far from its end the corner of the bar really is, in units, and what is hidden in it
+    shift: f32,
+    deep: f32,
     /// frost, veil, tint, line, shadow, the two colors, and the soft support
     levels: [Spring; 12],
     glass: Spring,
@@ -142,6 +150,9 @@ impl Dress {
             here: [false; MOST],
             radius: px(0.0),
             corner: px(0.0),
+            hollow: part(0.0),
+            shift: 0.0,
+            deep: deep(side, true),
             levels: [part(0.0); 12],
             glass: part(0.0),
             pale: part(0.0),
@@ -205,6 +216,8 @@ impl Dress {
         }
         self.radius.jump(old.radius.x);
         self.corner.jump(old.corner.x);
+        self.hollow.jump(old.hollow.x);
+        (self.shift, self.deep) = (old.shift, old.deep);
         self.levels = old.levels;
         (self.pale, self.refraction, self.haze, self.stain) = (old.pale, old.refraction, old.haze, old.stain);
         self.aim();
@@ -230,6 +243,26 @@ impl Dress {
     pub fn know(&mut self, parts: Parts) {
         if parts != self.parts {
             self.parts = parts;
+            self.aim();
+        }
+    }
+    /// What the corner of the clock should be: the answer goes to the piece in the Explorer. `two`: the time and the date are
+    /// both in it.
+    pub fn corner(&mut self, two: bool) -> tap::Corner {
+        let (r, k) = (home(&self.bar.rect, &self.monitor.rect), self.monitor.scale);
+        let (wide, tall, up) = (r.right - r.left, r.bottom - r.top, self.side.upright());
+        self.deep = deep(self.side, two);
+        let c = corner(self.style, &self.adjust, if up { wide } else { tall } as f32 / k, self.deep);
+        // it goes until the programs, wherever they are, and never over them
+        let room = self.room();
+        let end = room.bar[up as usize + 2];
+        let stop = room.dock.into_iter().chain(room.programs.iter().skip(room.dock.is_some() as usize).copied()).map(|p| p[up as usize + 2]).fold(room.bar[up as usize].midpoint(end), f32::max);
+        tap::Corner { wide: wide as u32, tall: tall as u32, scale: c.scale, along: c.along, across: c.lift * self.side.inward(), room: if c.along > 0.0 { (end - stop - NEAR).max(1.0) } else { 0.0 }, ..Default::default() }
+    }
+    /// How far from the end it really is.
+    pub fn shifted(&mut self, by: f32) {
+        if by != self.shift {
+            self.shift = by;
             self.aim();
         }
     }
@@ -431,7 +464,7 @@ impl Dress {
         let at = |r: &RECT| [r.left - a.left, r.top - a.top, r.right - a.left, r.bottom - a.top].map(|v| v as f32 / k);
         let b = &if dock { home(&self.bar.rect, &self.monitor.rect) } else { self.bar.rect };
         let part = |r: &RECT| at(&RECT { left: b.left + r.left, top: b.top + r.top, right: b.left + r.right, bottom: b.top + r.bottom });
-        Room { bar: at(b), side: self.side, programs: self.parts.programs.iter().map(part).collect(), tray: self.parts.tray.as_ref().map(part), dock: self.docked().then(|| self.dock.as_ref().unwrap().home().map(|v| v / k)) }
+        Room { bar: at(b), side: self.side, programs: self.parts.programs.iter().map(part).collect(), tray: self.parts.tray.as_ref().map(part), dock: self.docked().then(|| self.dock.as_ref().unwrap().home().map(|v| v / k)), shift: self.shift, deep: self.deep }
     }
 
     /// Points everything to where the style wants it.
@@ -477,6 +510,7 @@ impl Dress {
         self.rise.to = self.docked() as u8 as f32;
         self.radius.to = plan.radius * k;
         self.corner.to = plan.round_of(TRAY) * k;
+        self.hollow.to = plan.hollow as u8 as f32;
         let mut l = plan.levels;
         if !self.bare {
             // the bar of Windows still covers everything but the shadow
@@ -503,7 +537,7 @@ impl Dress {
     }
 
     fn shapes(&mut self) -> impl Iterator<Item = &mut Spring> {
-        self.edges.iter_mut().flatten().chain([&mut self.rise, &mut self.radius, &mut self.corner, &mut self.glass, &mut self.pale, &mut self.refraction, &mut self.haze])
+        self.edges.iter_mut().flatten().chain([&mut self.rise, &mut self.radius, &mut self.corner, &mut self.hollow, &mut self.glass, &mut self.pale, &mut self.refraction, &mut self.haze])
     }
     /// Goes there at once.
     pub fn land(&mut self) {
@@ -612,7 +646,7 @@ impl Dress {
         let pieces = self.pieces();
         let free = free(&pieces);
         let plate = self.dock.as_ref().map_or(([0.0; 4], 0.0, 0.0), Dock::plate);
-        let p = Picture { pieces, free, radius: self.rounds(), levels, glass: self.glass.x, plate, ends: self.ends() };
+        let p = Picture { pieces, free, radius: self.rounds(), levels, glass: self.glass.x, hollow: self.hollow.x, plate, ends: self.ends() };
         self.pane.paint(&p)
     }
 
@@ -743,6 +777,12 @@ impl Dress {
         // what is already inside another piece would swell its outline
         let free = free(&pieces);
         let slim = |((r, free), round): ((&Option<[f32; 4]>, f32), f32)| r.map(|r| (r, look.melt * k * (1.0 - free).powi(3))).map(|(r, e)| ([r[0] + e, r[1] + e, r[2] - e, r[3] - e], round));
+        // the one of the clock closes over its own middle
+        let mut pieces = pieces;
+        if let Some(r) = pieces[TRAY].as_mut().filter(|_| self.hollow.x > 0.0) {
+            let e = (r[2] - r[0]).min(r[3] - r[1]) / 2.0 * self.hollow.x;
+            *r = [r[0] + e, r[1] + e, r[2] - e, r[3] - e];
+        }
         let shapes: Vec<Piece> = pieces.iter().zip(free).zip(rounds).filter_map(slim).filter(|(r, _)| r[2] - r[0] > 0.5 && r[3] - r[1] > 0.5).map(|(r, round)| Piece::new(r, round.max(1.0))).collect();
         if shapes.is_empty() {
             return Ok(());

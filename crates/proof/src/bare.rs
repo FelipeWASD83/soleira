@@ -1,8 +1,8 @@
 //! Makes the taskbar transparent through the piece in `tap/`, for some seconds, and checks that it goes back.
 //!
-//! `bare [seconds=5] [dll=path] [window=Shell_TrayWnd] [die]`: "die" ends without saying goodbye, as a crash would.
+//! `bare [seconds=5] [dll=path] [window=Shell_TrayWnd] [hide=clock,sound] [scale=1] [along=0] [across=0] [die]`: "die" ends without saying goodbye, as a crash would.
 use crate::veil::{has, option};
-use soleira_shell::tap::{BARE, Tap};
+use soleira_shell::tap::{BARE, Corner, Tap, Thing};
 use std::time::{Duration, Instant};
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -18,7 +18,12 @@ pub fn run(args: &[String]) -> Result<()> {
         GetWindowThreadProcessId(window, Some(&mut pid));
         let tap = Tap::new()?;
         let start = Instant::now();
-        tap.enter(pid, &dll)?;
+        let hide: String = option(args, "hide").unwrap_or_default();
+        let hidden = Thing::ALL.iter().filter(|t| hide.split(',').any(|h| h == t.name())).fold(0, |all, t| all | t.bit());
+        let mut r = Default::default();
+        GetWindowRect(window, &mut r)?;
+        let corner = Corner { wide: (r.right - r.left) as u32, tall: (r.bottom - r.top) as u32, scale: option(args, "scale").unwrap_or(1.0), along: option(args, "along").unwrap_or(0.0), across: option(args, "across").unwrap_or(0.0), ..Default::default() };
+        tap.enter(pid, &dll, hidden, &[corner])?;
         println!("inside after {:.0} ms", start.elapsed().as_secs_f64() * 1000.0);
         let answer = |t: u32| tap.answer(t, Duration::from_secs(5)).unwrap_or_else(|| tap.look());
         println!("bare after {:.0} ms: {:?}", start.elapsed().as_secs_f64() * 1000.0, answer(1));

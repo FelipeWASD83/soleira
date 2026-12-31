@@ -7,7 +7,7 @@ use crate::style::Style;
 use crate::words::Lang;
 use crate::{census, window::sample::Row};
 use soleira_glass::monitor::Monitor;
-use soleira_shell::art::{self, Kind};
+use soleira_shell::art::Kind;
 use soleira_shell::paper::Small;
 use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
@@ -53,7 +53,8 @@ pub fn run(folder: &str) {
         v.place(here.clone());
         v.hang(vec![Some(hills(1040, 440)), Some(hills(248, 440))]);
         let programs = [("folder", Kind::Files), ("books", Kind::Files), ("planet", Kind::Start), ("rocket", Kind::Start), ("drawers", Kind::Files), ("star", Kind::Start)];
-        v.fill(Row { start: Some(census::drawn(false, v.around.accent)), programs: programs.iter().filter_map(|(n, k)| art::draw(*k, n, false)).collect(), trash: art::draw(Kind::Trash, "can", false), clock: "14:32".into() });
+        let as_they_are = programs.iter().filter_map(|(n, k)| census::thing(*k, Some(n), v.around.accent, false, false)).collect();
+        v.fill(Row { plain: (Some(census::drawn(false, v.around.accent)), as_they_are), start: census::thing(Kind::Start, None, v.around.accent, false, true), programs: programs.iter().filter_map(|(n, k)| census::thing(*k, Some(n), v.around.accent, false, true)).collect(), trash: census::thing(Kind::Trash, Some("can"), v.around.accent, false, true), clock: "14:32".into() });
         let shot = |v: &mut View, name: &str, size: [f32; 2], k: f32| {
             let (w, h) = ((size[0] * k) as u32, (size[1] * k) as u32);
             let t = v.c.gpu.texture(w, h, DXGI_FORMAT_B8G8R8A8_UNORM, 1).unwrap();
@@ -89,6 +90,8 @@ pub fn run(folder: &str) {
         v.config.dock.only_covering = true;
         v.part(5);
         shot(&mut v, "3-dock", s, 1.0);
+        v.part(6);
+        shot(&mut v, "3-icons", s, 1.0);
         v.wear(Pick::Ready(Style::IslandsFrosted));
         v.part(0);
         // a change makes a copy, and the shelf of the person has it

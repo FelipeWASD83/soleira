@@ -49,6 +49,7 @@ pub enum Act {
     Hide(bool),
     Over(bool),
     Covering(bool),
+    Glass(bool),
     /// the Start menu of ours
     Start(bool),
 }
@@ -183,11 +184,11 @@ impl Sheet {
         let (open, shut): (Vec<&Found>, Vec<&Found>) = list.iter().partition(|p| !p.windows.is_empty());
         Content::Menu(open.into_iter().chain(shut).map(|p| Line::Row(p.name.clone(), Act::Program(p.id.clone()), !p.windows.is_empty())).collect())
     }
-    pub fn dock(l: Lang, hides: bool, over: bool, covering: bool, own: bool) -> Content {
+    pub fn dock(l: Lang, hides: bool, over: bool, covering: bool, own: bool, glass: bool) -> Content {
         let icons = Kind::ALL.into_iter().map(|k| Line::Row(l.look_of(k).into(), Act::Looks(k), false));
         let floats = over && !hides;
         let only = floats.then(|| Line::Row(l.only_covering().into(), Act::Covering(!covering), covering));
-        Content::Menu(icons.chain([Line::Cut, Line::Row(l.over_windows().into(), Act::Over(!over), floats)]).chain(only).chain([Line::Row(l.hide_itself().into(), Act::Hide(!hides), hides), Line::Cut, Line::Row(l.own_start().into(), Act::Start(!own), own)]).collect())
+        Content::Menu(icons.chain([Line::Row(l.glass_icons().into(), Act::Glass(!glass), glass), Line::Cut, Line::Row(l.over_windows().into(), Act::Over(!over), floats)]).chain(only).chain([Line::Row(l.hide_itself().into(), Act::Hide(!hides), hides), Line::Cut, Line::Row(l.own_start().into(), Act::Start(!own), own)]).collect())
     }
     pub fn looks(l: Lang, k: Kind, side: u32, list: &[(Option<&'static str>, Tile)], now: Option<&'static str>) -> Content {
         Content::Looks(side, list.iter().map(|(n, t)| (t.clone(), l.look(*n), Act::Look(k, *n), *n == now)).collect())
@@ -233,7 +234,7 @@ impl Sheet {
         cross.SetIsVisible(false)?;
         stage.Children()?.InsertAtTop(&cross)?;
 
-        let room = Room { bar: [0.0, 0.0, 400.0, 48.0], side: Side::Bottom, programs: vec![], tray: None, dock: None };
+        let room = Room { bar: [0.0, 0.0, 400.0, 48.0], side: Side::Bottom, programs: vec![], tray: None, dock: None, shift: 0.0, deep: 34.0 };
         let levels = plan(Style::FloatingFrosted, &Adjust::default(), around, &room).levels;
         let far = |v| Spring::new(v, 0.26, 0.92).eps(0.05);
         let part = |v| Spring::new(v, 0.18, 1.0).eps(0.004);
@@ -643,7 +644,7 @@ impl Sheet {
         pieces[0] = Some(e);
         let mut free = [0.0; MOST];
         free[0] = 1.0;
-        self.pane.paint(&Picture { pieces, free, radius: [self.round.x; MOST], levels, glass: 0.0, plate: ([0.0; 4], 0.0, 0.0), ends: [0.0, self.pane.size().Width as f32] })?;
+        self.pane.paint(&Picture { pieces, free, radius: [self.round.x; MOST], levels, glass: 0.0, hollow: 0.0, plate: ([0.0; 4], 0.0, 0.0), ends: [0.0, self.pane.size().Width as f32] })?;
         self.clip.SetLeft(e[0])?;
         self.clip.SetTop(e[1])?;
         self.clip.SetRight(e[2])?;

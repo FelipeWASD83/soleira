@@ -63,7 +63,7 @@ fn lost(w: i32, h: i32, bits: &[u8]) -> bool {
     })
 }
 /// The mean of the pixels, each worth as much as it is colourful.
-fn main_color(bits: &[u8]) -> [f32; 3] {
+pub(crate) fn main_color(bits: &[u8]) -> [f32; 3] {
     let (mut sum, mut weight) = ([0.0f32; 3], 1e-3);
     for p in bits.chunks_exact(4).step_by(7) {
         let k = [p[2] as f32 / 255.0, p[1] as f32 / 255.0, p[0] as f32 / 255.0];
@@ -170,6 +170,51 @@ pub fn of(id: &str, file: Option<&str>, window: Option<isize>) -> Option<Icon> {
     // a window of a program with no shortcut knows its icon better than the file does
     let known = apps::item(id, None).as_ref().and_then(of_item);
     known.or_else(|| file.and_then(of_path)).or_else(|| window.and_then(of_window))
+}
+
+/// A square made smaller or bigger with a soft kernel, so that thin lines of an icon neither break nor shine.
+pub fn fit(bits: &[u8], from: usize, to: usize) -> Vec<f32> {
+    let ratio = from as f32 / to as f32;
+    let wide = ratio.max(1.0);
+    // Mitchell and Netravali, 1/3 and 1/3
+    let kernel = |x: f32| {
+        let x = x.abs();
+        if x < 1.0 { (7.0 * x * x * x - 12.0 * x * x + 16.0 / 3.0) / 6.0 } else if x < 2.0 { (-7.0 / 3.0 * x * x * x + 12.0 * x * x - 20.0 * x + 32.0 / 3.0) / 6.0 } else { 0.0 }
+    };
+    let taps: Vec<Vec<(usize, f32)>> = (0..to)
+        .map(|i| {
+            let c = (i as f32 + 0.5) * ratio - 0.5;
+            let mut t: Vec<(usize, f32)> = ((c - 2.0 * wide).ceil() as i32..=(c + 2.0 * wide).floor() as i32).map(|j| (j.clamp(0, from as i32 - 1) as usize, kernel((j as f32 - c) / wide))).collect();
+            let sum: f32 = t.iter().map(|x| x.1).sum();
+            t.iter_mut().for_each(|x| x.1 /= sum);
+            t
+        })
+        .collect();
+    let mut across = vec![0.0f32; to * from * 4];
+    for y in 0..from {
+        for (x, t) in taps.iter().enumerate() {
+            for (j, w) in t {
+                for c in 0..4 {
+                    across[(y * to + x) * 4 + c] += bits[(y * from + j) * 4 + c] as f32 / 255.0 * w;
+                }
+            }
+        }
+    }
+    let mut out = vec![0.0f32; to * to * 4];
+    for (y, t) in taps.iter().enumerate() {
+        for (j, w) in t {
+            for x in 0..to * 4 {
+                out[y * to * 4 + x] += across[j * to * 4 + x] * w;
+            }
+        }
+    }
+    for p in out.chunks_exact_mut(4) {
+        p[3] = p[3].clamp(0.0, 1.0);
+        for c in 0..3 {
+            p[c] = p[c].clamp(0.0, p[3]);
+        }
+    }
+    out
 }
 
 #[cfg(test)]

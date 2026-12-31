@@ -29,6 +29,10 @@ impl Side {
     pub fn upright(self) -> bool {
         matches!(self, Side::Left | Side::Right)
     }
+    /// Across the bar, the way that leaves the edge of the monitor.
+    pub fn inward(self) -> f32 {
+        if matches!(self, Side::Top | Side::Left) { 1.0 } else { -1.0 }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

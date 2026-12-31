@@ -11,7 +11,7 @@ use crate::config::Config;
 use crate::{app, census, guard, keys, preview, startup, update};
 use sample::Row;
 use soleira_glass::monitor;
-use soleira_shell::{apps, art, icon, paper};
+use soleira_shell::{apps, art, glaze, icon, paper};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
@@ -62,6 +62,8 @@ struct Win {
     last: Instant,
     from: Receiver<Came>,
     to: Sender<Came>,
+    /// what the icons of the samples wear
+    looks: art::Looks,
     ask: Sender<Vec<RECT>>,
     /// the wallpaper is one that moves, and when it was last seen
     lively: bool,
@@ -119,6 +121,12 @@ impl Win {
         // what was pressed shows only in the frame after the one that heard it
         self.dirty = i.pressed || i.released || i.right || !i.keys.is_empty() || !i.text.is_empty() || i.wheel != 0.0;
         self.view.frame(self.target.as_ref().unwrap(), k, [self.size[0] as f32 / k, self.size[1] as f32 / k], dt)?;
+        // the samples wear the icons that were just picked
+        let looks = self.view.config.dock.looks();
+        if looks != self.looks {
+            self.looks = looks;
+            fill(&self.to, self.hwnd, &self.view.config);
+        }
         unsafe { self.chain.Present(1, Default::default()) }.ok()
     }
     fn title(&self) {
@@ -187,23 +195,32 @@ fn far(to: &Sender<Came>, hwnd: HWND, f: impl FnOnce(&dyn Fn(Came)) + Send + 'st
         });
     });
 }
+fn fill(to: &Sender<Came>, hwnd: HWND, c: &Config) {
+    let c = c.clone();
+    far(to, hwnd, move |say| say(Came::Row(std::boxed::Box::new(row(&c)))));
+}
 /// The icons that are on the bar now, for the samples.
 fn row(c: &Config) -> Row {
     let accent = crate::around::look().accent;
     let looks = c.dock.looks();
-    let ours = |k: art::Kind| looks.get(&k).and_then(|n| art::draw(k, n, apps::trash() > 0));
+    let of = |k: art::Kind| census::thing(k, looks.get(k), accent, apps::trash() > 0, looks.glass);
     let mut seen = std::collections::HashSet::new();
-    let mut programs = vec![];
+    let (mut programs, mut plain) = (vec![], vec![]);
+    let mut put = |id: &str, file: Option<&str>, window: Option<isize>| {
+        let Some(i) = icon::of(id, file, window) else { return };
+        programs.push(if id.eq_ignore_ascii_case(art::EXPLORER) { of(art::Kind::Files).unwrap_or(i.clone()) } else { glaze::dressed(i.clone(), id, file, looks.glass) });
+        plain.push(i);
+    };
     for w in apps::Census::new().look() {
-        if programs.len() < 6 && seen.insert(w.id.clone()) {
-            programs.extend(icon::of(&w.id, apps::file_of(apps::process_of(w.hwnd)).as_deref(), Some(w.hwnd)));
+        if seen.len() < 6 && seen.insert(w.id.clone()) {
+            put(&w.id, apps::file_of(apps::process_of(w.hwnd)).as_deref(), Some(w.hwnd));
         }
     }
-    if programs.len() < 3 && seen.insert(art::EXPLORER.into()) {
-        programs.extend(icon::of(art::EXPLORER, None, None));
+    if seen.len() < 3 && seen.insert(art::EXPLORER.into()) {
+        put(art::EXPLORER, None, None);
     }
     let t = unsafe { GetLocalTime() };
-    Row { start: ours(art::Kind::Start).or_else(|| Some(census::drawn(false, accent))), programs, trash: ours(art::Kind::Trash).or_else(|| icon::of_path(census::TRASH)), clock: format!("{:02}:{:02}", t.wHour, t.wMinute) }
+    Row { plain: (Some(census::drawn(false, accent)), plain), start: of(art::Kind::Start), programs, trash: of(art::Kind::Trash), clock: format!("{:02}:{:02}", t.wHour, t.wMinute) }
 }
 
 extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -468,12 +485,12 @@ fn live() -> Result<()> {
                 say(Came::Papers(papers, lively));
             }
         });
-        let c = view.config.clone();
-        far(&to, hwnd, move |say| say(Came::Row(std::boxed::Box::new(row(&c)))));
+        let looks = view.config.dock.looks();
+        fill(&to, hwnd, &view.config);
         if view.config.updates {
             far(&to, hwnd, |say| if let Some(r) = update::look_quietly() { say(Came::Update(Now::There(r))) });
         }
-        let win = Win { hwnd, view, chain, target: None, size: [r.right as u32, r.bottom as u32], dirty: true, last: Instant::now(), from, to, ask, lively: false, seen: Instant::now(), file: stamp(), quit };
+        let win = Win { hwnd, view, chain, target: None, size: [r.right as u32, r.bottom as u32], dirty: true, last: Instant::now(), from, to, ask, looks, lively: false, seen: Instant::now(), file: stamp(), quit };
         WIN.with(|x| *x.borrow_mut() = Some(win));
         with(|x| {
             x.title();

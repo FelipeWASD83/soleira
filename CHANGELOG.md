@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.0 (31/12/2026)
+
+- **Ícones de vidro** na doca e no Menu Iniciar da Soleira: o ícone de cada programa vira uma placa de vidro com a cor dele, cantos bem
+  redondos, borda acesa e o desenho em relevo. Funciona com qualquer programa, a partir do ícone que ele já tem. Dá para desligar em
+  "Ícones da doca" ou no menu da doca.
+- **Mais controle do canto do relógio**, em todos os estilos: tamanho, distância da ponta, subir ou descer, e o vidro (ou o fundo) atrás dele
+  pode ser desligado.
+- **Cada parte do canto pode sumir**: relógio, data, internet, som, bateria, teclado, seta dos ícones ocultos, ícones de programas,
+  microfone e câmera em uso, sino e mostrar a área de trabalho. O que sobra se junta, e tudo volta ao fechar o programa.
+
 ## 1.0.2 (31/12/2026)
 
 **Mudou**

@@ -83,7 +83,7 @@ pub fn worn(look: &Look, scene: Scene, light: bool) -> (Style, Adjust) {
         Adjust { opacity: None, ..base }
     } else {
         let own = look.adjust.get(&crate::config::name_of(to)).copied().unwrap_or_default().sane();
-        Adjust { color: own.color.or(if look.style == Style::Color { None } else { base.color }), music: own.music.or(base.music), ..own }
+        Adjust { color: own.color.or(if look.style == Style::Color { None } else { base.color }), music: own.music.or(base.music), tray_gap: base.tray_gap, tray_scale: base.tray_scale, tray_lift: base.tray_lift, ..own }
     };
     if scene == Scene::Panel && chosen.is_none() {
         adjust = Adjust { color: Some(Color::Plain(PANEL[light as usize])), opacity: Some(LIKE_A_PANEL), music: None, ..adjust };

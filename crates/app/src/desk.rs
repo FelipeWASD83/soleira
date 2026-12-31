@@ -1158,10 +1158,10 @@ impl App {
     /// Shows what one thing of Windows may look like. The pictures are made on the way.
     pub fn ask_looks(&mut self, bar: isize, k: Kind) {
         let Some(d) = self.dresses.iter().find(|d| d.bar.hwnd.0 as isize == bar) else { return };
-        let (side, light, accent, full) = ((44.0 * d.monitor.scale).round() as u32, self.around.light, self.around.accent, self.desk.shop.full);
+        let (side, light, accent, full, glass) = ((44.0 * d.monitor.scale).round() as u32, self.around.light, self.around.accent, self.desk.shop.full, self.config.dock.looks().glass);
         self.desk.looking = bar;
         let mouth = self.ears.mouth.clone();
-        away(move || mouth.say(Event::Gallery(k, side, census::gallery(k, side, light, accent, full))));
+        away(move || mouth.say(Event::Gallery(k, side, census::gallery(k, side, light, accent, full, glass))));
     }
     pub fn gallery(&mut self, k: Kind, side: u32, list: Vec<(Option<&'static str>, Vec<u8>)>) {
         let Some(ink) = &self.desk.shop.ink else { return };
@@ -1228,7 +1228,7 @@ impl App {
         let content = match &w {
             _ if matches!(how, Show::Looks) => {
                 let Some((k, side, list)) = &self.desk.looks else { return };
-                Sheet::looks(lang, *k, *side, list, picked.get(k).copied())
+                Sheet::looks(lang, *k, *side, list, picked.get(*k))
             }
             What::App(id) => {
                 let Some(p) = programs.get(id) else { return };
@@ -1245,7 +1245,7 @@ impl App {
             What::Trash => Sheet::tip(lang.trash()),
             What::More if matches!(how, Show::Menu(_)) => Sheet::others(&rest),
             What::More => Sheet::tip(lang.more()),
-            What::Line => Sheet::dock(lang, self.desk.hides, self.config.dock.over(), self.config.dock.only_covering, self.config.start.own),
+            What::Line => Sheet::dock(lang, self.desk.hides, self.config.dock.over(), self.config.dock.only_covering, self.config.start.own, self.config.dock.looks().glass),
         };
         let fits = self.desk.sheet.as_ref().is_some_and(|s| s.fits(d, self.around.light));
         if !fits {
@@ -1344,6 +1344,11 @@ impl App {
                 }
                 self.config.save();
                 self.settle();
+            }
+            Act::Glass(on) => {
+                self.config.dock.glass = Some(on);
+                self.config.save();
+                self.after(Later::Refresh, 0);
             }
             Act::Covering(on) => {
                 self.config.dock.only_covering = on;

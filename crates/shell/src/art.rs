@@ -33,18 +33,29 @@ impl Kind {
 }
 
 /// Which drawing each one wears; the ones that are not here stay as Windows has them.
-pub type Looks = HashMap<Kind, &'static str>;
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Looks {
+    pub of: HashMap<Kind, &'static str>,
+    /// every icon is drawn again in glass
+    pub glass: bool,
+}
+impl Looks {
+    pub fn get(&self, k: Kind) -> Option<&'static str> {
+        self.of.get(&k).copied()
+    }
+}
 pub const EXPLORER: &str = "Microsoft.Windows.Explorer";
 
 /// The name of a picture of the dock, that says too which drawing it is.
 pub fn named(key: &str, looks: &Looks) -> String {
+    let glass = if looks.glass { "/glass" } else { "" };
     let kind = match key {
         ":start" => Kind::Start,
         ":trash" | ":trash-full" => Kind::Trash,
         k if k.eq_ignore_ascii_case(EXPLORER) => Kind::Files,
-        _ => return key.into(),
+        _ => return format!("{key}{glass}"),
     };
-    looks.get(&kind).map_or_else(|| key.into(), |l| format!("{key}/{l}"))
+    looks.get(kind).map_or_else(|| format!("{key}{glass}"), |l| format!("{key}/{l}{glass}"))
 }
 
 fn rgb(v: u32) -> C {

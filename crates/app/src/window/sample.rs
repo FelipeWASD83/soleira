@@ -5,7 +5,7 @@ use super::canvas::*;
 use crate::dock::{Sizes, fit};
 use crate::effect::{support, wash};
 use crate::ink::{bake, margin, small};
-use crate::style::{Adjust, Around, Room, Style, plan};
+use crate::style::{Adjust, Around, Room, Style, TRAY, corner, deep, plan};
 use soleira_glass::material::{Behind, Look, Material, Piece};
 use soleira_shell::bars::Side;
 use soleira_shell::icon::Icon;
@@ -20,6 +20,8 @@ use windows::core::*;
 pub struct Row {
     pub start: Option<Icon>,
     pub programs: Vec<Icon>,
+    /// the same two as the bar of Windows shows them, that is not ours to draw
+    pub plain: (Option<Icon>, Vec<Icon>),
     pub trash: Option<Icon>,
     pub clock: String,
 }
@@ -119,13 +121,16 @@ impl Painter {
         let light = s.around.light;
 
         // where things would be on a real bar of this width
-        let tray = [w - 78.0, h - BAR, w, h];
-        let mut room = Room { bar: [0.0, h - BAR, w, h], side: Side::Bottom, programs: vec![], tray: Some(tray), dock: None };
+        let clock = corner(s.style, &s.adjust, BAR, deep(Side::Bottom, false));
+        // a sample is much narrower than a bar
+        let (long, shift) = (78.0 * clock.scale, clock.along.min(w * 0.12));
+        let tray = [w - shift - long, h - BAR, w - shift, h];
+        let mut room = Room { bar: [0.0, h - BAR, w, h], side: Side::Bottom, programs: vec![], tray: Some(tray), dock: None, shift, deep: deep(Side::Bottom, false) };
         let mut places: Vec<(usize, [f32; 3])> = vec![];
         let mut dock_line = None;
         let mut dock_round = 0.0;
         if s.style.dock() {
-            let space = w - 2.0 * (78.0 + 9.0 + 12.0);
+            let space = w - 2.0 * (shift + long + 9.0 + 12.0);
             let (side, n) = fit(s.programs.min(row.programs.len()), space, s.adjust.icons.unwrap_or(44.0), s.adjust.height);
             let sizes = Sizes::of(side, s.adjust.height.map(|x| x * side / s.adjust.icons.unwrap_or(44.0)));
             let long = sizes.width(n + 2, 1);
@@ -151,7 +156,7 @@ impl Painter {
         let plan = plan(s.style, &s.adjust, &s.around, &room);
         let rounds: Vec<f32> = (0..plan.pieces.len()).map(|i| if i == 0 && s.style.dock() { dock_round } else { plan.round_of(i) }).collect();
         let ends = room.dock.map_or([0.0, w], |d| [d[0], d[2]]);
-        let boxes: Vec<(Box, f32)> = plan.pieces.iter().zip(&rounds).filter_map(|(p, r)| p.map(|p| ([p[0], p[1], p[2] - p[0], p[3] - p[1]], *r))).collect();
+        let boxes: Vec<(Box, f32)> = plan.pieces.iter().zip(&rounds).enumerate().filter(|(i, _)| !(plan.hollow && *i == TRAY)).filter_map(|(_, (p, r))| p.map(|p| ([p[0], p[1], p[2] - p[0], p[3] - p[1]], *r))).collect();
 
         // what is behind, as a texture that both Direct2D and the glass can read
         let back = c.gpu.texture(pw, ph, DXGI_FORMAT_B8G8R8A8_UNORM, 1)?;
@@ -208,9 +213,11 @@ impl Painter {
             .iter()
             .filter_map(|(n, [x, y, side])| {
                 let i = match n {
-                    0 => row.start.as_ref()?,
+                    0 if s.style.dock() => row.start.as_ref()?,
+                    0 => row.plain.0.as_ref()?,
                     100 => row.trash.as_ref()?,
-                    n => row.programs.get(n - 1)?,
+                    n if s.style.dock() => row.programs.get(n - 1)?,
+                    n => row.plain.1.get(n - 1)?,
                 };
                 let (b, m) = self.icon(c, *n, i, (side * z).round() as u32, s.style.dock(), light)?;
                 let m = m / z;
@@ -253,7 +260,7 @@ impl Painter {
             for (i, b) in &icons {
                 c.image(i, *b, 1.0);
             }
-            c.write_in(&row.clock, Font::Text, 12.5, ink, 1.0, [tray[0], tray[1], 66.0, BAR], At::Right);
+            c.write_in(&row.clock, Font::Text, 12.5 * clock.scale, ink, 1.0, [tray[0], tray[1] - clock.lift, 66.0 * clock.scale, BAR], At::Right);
             Ok(())
         })?;
         Ok(out)

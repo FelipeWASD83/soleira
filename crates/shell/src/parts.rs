@@ -107,8 +107,8 @@ fn join(a: RECT, b: RECT) -> RECT {
 impl Parts {
     /// `apart`: how far two buttons must be to belong to different blocks.
     pub fn from(list: &[(String, RECT)], bar: &RECT, apart: i32) -> Parts {
-        // what does not fit on the bar is in its tree too, with no size or out of it
-        let here = |r: &RECT| r.right > r.left && r.bottom > r.top && r.left < bar.right && r.right > bar.left && r.top < bar.bottom && r.bottom > bar.top;
+        // what does not fit on the bar is in its tree too, with no size or out of it, and what our piece hid is a speck
+        let here = |r: &RECT| r.right > r.left + 2 && r.bottom > r.top + 2 && r.left < bar.right && r.right > bar.left && r.top < bar.bottom && r.bottom > bar.top;
         let upright = bar.bottom - bar.top > bar.right - bar.left;
         let from = |r: &RECT| if upright { r.top } else { r.left };
         let to = |r: &RECT| if upright { r.bottom } else { r.right };

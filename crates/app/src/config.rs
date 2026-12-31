@@ -7,6 +7,7 @@ use crate::style::{Adjust, Style};
 use serde::{Deserialize, Serialize};
 use soleira_glass::monitor::Monitor;
 use soleira_shell::art::{Kind, Looks};
+use soleira_shell::tap::Thing;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -25,6 +26,7 @@ pub struct Config {
     pub proven: Vec<String>,
     pub dock: Docks,
     pub start: Start,
+    pub corner: Clock,
     /// why it turned itself off, until it is turned on again
     #[serde(skip_serializing_if = "Option::is_none")]
     pub brake: Option<Brake>,
@@ -44,6 +46,32 @@ pub struct Config {
     /// only being tried by the window: it is never written
     #[serde(skip)]
     pub preview: bool,
+}
+/// The corner of the clock, on every bar.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Clock {
+    /// names of the parts that nobody wants to see
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub hide: Vec<String>,
+}
+impl Clock {
+    pub fn shows(&self, t: Thing) -> bool {
+        !self.hide.iter().any(|h| h == t.name())
+    }
+    pub fn show(&mut self, t: Thing, on: bool) {
+        self.hide.retain(|h| h != t.name());
+        if !on {
+            self.hide.push(t.name().into());
+        }
+    }
+    pub fn hidden(&self) -> u32 {
+        Thing::ALL.into_iter().filter(|t| !self.shows(*t)).fold(0, |all, t| all | t.bit())
+    }
+    /// The time over the date.
+    pub fn two(&self) -> bool {
+        self.shows(Thing::Clock) && self.shows(Thing::Date)
+    }
 }
 /// The Start menu.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -81,6 +109,9 @@ pub struct Docks {
     /// drawings of ours in the place of icons of Windows: what it is, and which drawing
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub looks: BTreeMap<String, String>,
+    /// every icon drawn again in glass; without a choice they are
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub glass: Option<bool>,
 }
 impl Docks {
     pub fn over(&self) -> bool {
@@ -88,7 +119,8 @@ impl Docks {
     }
     /// The drawings that were picked, of the ones that exist.
     pub fn looks(&self) -> Looks {
-        Kind::ALL.into_iter().filter_map(|k| Some((k, k.drawings().iter().copied().find(|d| Some(*d) == self.looks.get(k.name()).map(String::as_str))?))).collect()
+        let of = Kind::ALL.into_iter().filter_map(|k| Some((k, k.drawings().iter().copied().find(|d| Some(*d) == self.looks.get(k.name()).map(String::as_str))?))).collect();
+        Looks { of, glass: self.glass != Some(false) }
     }
     /// None goes back to the one of Windows.
     pub fn wear(&mut self, k: Kind, name: Option<&str>) {
@@ -144,7 +176,7 @@ pub fn style_named(s: &str) -> Option<Style> {
 
 impl Default for Config {
     fn default() -> Config {
-        Config { lang: "auto".into(), on: true, same: false, monitors: BTreeMap::new(), proven: vec![], dock: Docks::default(), start: Start::default(), brake: None, mine: vec![], worn: None, favorites: vec![], keys: BTreeMap::new(), updates: true, preview: false }
+        Config { lang: "auto".into(), on: true, same: false, monitors: BTreeMap::new(), proven: vec![], dock: Docks::default(), start: Start::default(), corner: Clock::default(), brake: None, mine: vec![], worn: None, favorites: vec![], keys: BTreeMap::new(), updates: true, preview: false }
     }
 }
 
@@ -188,6 +220,7 @@ impl Config {
         });
         c.monitors.values_mut().for_each(|l| l.adjust.values_mut().for_each(|a| *a = a.sane()));
         c.proven.truncate(40);
+        c.corner.hide.retain(|h| Thing::ALL.iter().any(|t| t.name() == h));
         c.tidy();
         if let Some(p) = &mut c.dock.pins {
             let mut seen = std::collections::HashSet::new();

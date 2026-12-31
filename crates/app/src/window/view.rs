@@ -9,13 +9,15 @@ use crate::mine::Pick;
 use crate::palette::Palette;
 use crate::preview;
 use crate::scene::Scene;
-use crate::style::{Adjust, Around, Color, OWN, Style, readable};
+use crate::style::{Adjust, Around, Color, OWN, SCALES, Style, corner, deep, readable};
 use crate::tray::colors;
 use crate::update::{Now, Release};
 use crate::words::Lang;
 use soleira_glass::monitor::Monitor;
 use soleira_shell::art::Kind as Art;
+use soleira_shell::bars::Side;
 use soleira_shell::paper::Small;
+use soleira_shell::tap::Thing;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -263,6 +265,7 @@ impl View {
             let b = u.before;
             // what the program itself wrote meanwhile, as the programs of the dock, is not of this
             (c.on, c.same, c.monitors, c.dock.looks, c.mine, c.worn, c.favorites, c.keys) = (b.on, b.same, b.monitors, b.dock.looks, b.mine, b.worn, b.favorites, b.keys);
+            (c.corner, c.dock.glass) = (b.corner, b.dock.glass);
         });
         self.undo = None;
     }
@@ -843,7 +846,7 @@ impl View {
                 Part::Keys => t("Atalhos", "Shortcuts"),
                 Part::Program => t("Programa", "Program"),
             };
-            if part == Part::Icons && !dock || part == Part::Corner && !self.look().style.islands() {
+            if part == Part::Icons && !dock {
                 continue;
             }
             self.c.fill([x, y, w, 1.0], 0.0, th.thin, 1.0);
@@ -973,12 +976,51 @@ impl View {
         let t = |pt, en| lang.t(pt, en);
         let l = self.look();
         let a = l.adjusted();
-        let (height, corners, gap) = if l.style.dock() { (42.0, 19.0, 5.0) } else { (a.height.unwrap_or(42.0).round(), a.corners.unwrap_or(19.0).round(), a.gap.unwrap_or(5.0).round()) };
-        y = self.value(t("Altura do canto", "Corner height"), " px", x, y, w, a.tray_height, height, [28.0, 46.0], |a, v| a.tray_height = v);
-        y = self.value(t("Arredondado do canto", "Corner roundness"), " px", x, y, w, a.tray_corners, corners.min(23.0), [0.0, 23.0], |a, v| a.tray_corners = v);
-        y = self.value(t("Folga antes dos ícones", "Room before the icons"), " px", x, y, w, a.tray_pad, 9.0, [0.0, 40.0], |a, v| a.tray_pad = v);
-        y = self.value(t("Distância da ponta", "Distance from the end"), " px", x, y, w, a.tray_gap, gap.min(12.0), [0.0, 12.0], |a, v| a.tray_gap = v);
-        y
+        let (corners, gap) = if l.style.dock() { (19.0, 5.0) } else if l.style.loose() { (a.corners.unwrap_or(19.0).round(), a.gap.unwrap_or(5.0).round()) } else { (19.0, 0.0) };
+        let deep = deep(Side::Bottom, self.config.corner.two());
+        let now = corner(l.style, &a, 48.0, deep);
+        let own = corner(l.style, &Adjust { tray_height: None, ..a }, 48.0, deep);
+        y = self.value(t("Tamanho", "Size"), "%", x, y, w, a.tray_scale, 1.0, SCALES, |a, v| a.tray_scale = v);
+        // as far as the programs in the middle, on the monitor that is being changed
+        let far = self.here.get(self.target()).map_or(1000.0, |m| (m.rect.right - m.rect.left) as f32 / m.scale / 2.0 - 250.0).clamp(200.0, 1200.0);
+        y = self.value(t("Distância da ponta", "Distance from the end"), " px", x, y, w, a.tray_gap, gap, [0.0, far], |a, v| a.tray_gap = v);
+        y = self.value(t("Subir ou descer", "Up or down"), " px", x, y, w, a.tray_lift.map(|_| now.lift), 0.0, now.lifts, |a, v| a.tray_lift = v);
+        if l.style.islands() {
+            let text = if l.style.glass() { t("Vidro atrás dele", "Glass behind it") } else { t("Fundo atrás dele", "Background behind it") };
+            if self.ui.switch(&self.c, id("tray glass", 0), [x, y, w, 30.0], text, now.glass) {
+                self.adjust(true, |a| a.tray_glass = now.glass.then_some(false));
+            }
+            y += 38.0;
+            if now.glass {
+                y = self.value(t("Altura do fundo", "Background height"), " px", x, y, w, a.tray_height, own.height.round(), [28.0, 46.0], |a, v| a.tray_height = v);
+                y = self.value(t("Cantos do fundo", "Background corners"), " px", x, y, w, a.tray_corners, corners.min(23.0), [0.0, 23.0], |a, v| a.tray_corners = v);
+                y = self.value(t("Folga antes dos ícones", "Room before the icons"), " px", x, y, w, a.tray_pad, 9.0, [0.0, 40.0], |a, v| a.tray_pad = v);
+            }
+        }
+        let th = self.ui.t;
+        self.c.text(t("O que aparece", "What it shows"), Font::Title, 14.0, th.ink, [x, y + 4.0, w, 24.0], At::Left);
+        y += 34.0;
+        for thing in Thing::ALL {
+            let name = match thing {
+                Thing::Arrow => t("Seta dos ícones ocultos", "Arrow of the hidden icons"),
+                Thing::Icons => t("Ícones de programas", "Icons of programs"),
+                Thing::Notices => t("Microfone, câmera e caneta em uso", "Microphone, camera and pen in use"),
+                Thing::Keyboard => t("Teclado", "Keyboard"),
+                Thing::Network => t("Internet", "Internet"),
+                Thing::Sound => t("Som", "Sound"),
+                Thing::Battery => t("Bateria", "Battery"),
+                Thing::Clock => t("Relógio", "Clock"),
+                Thing::Date => t("Data", "Date"),
+                Thing::Bell => t("Sino de notificações", "Notification bell"),
+                Thing::Desktop => t("Mostrar área de trabalho, na ponta", "Show desktop, at the end"),
+            };
+            let on = self.config.corner.shows(thing);
+            if self.ui.switch(&self.c, id("thing", thing), [x, y, w, 28.0], name, on) {
+                self.change(None, |c, _, _| c.corner.show(thing, !on));
+            }
+            y += 32.0;
+        }
+        y + 4.0 + self.c.lines(t("Vale para todos os monitores e estilos. O que você desliga continua funcionando pelos atalhos do Windows: Win+A, Win+N.", "It is the same on every monitor and style. What you turn off still works with the shortcuts of Windows: Win+A, Win+N."), 12.5, Some(th.dim), x, y + 4.0, w)
     }
 
     fn color(&mut self, x: f32, mut y: f32, w: f32) -> f32 {
@@ -1122,6 +1164,13 @@ impl View {
     }
     fn icons(&mut self, x: f32, mut y: f32, w: f32) -> f32 {
         let lang = self.lang;
+        let glass = self.config.dock.looks().glass;
+        if self.ui.switch(&self.c, id("glass-icons", 0), [x, y, w, 30.0], lang.glass_icons(), glass) {
+            self.change(None, |c, _, _| c.dock.glass = Some(!glass));
+        }
+        y += 34.0;
+        let text = lang.t("Desenha de novo o ícone de cada programa: uma placa de vidro com a cor dele, a borda acesa e o desenho em relevo. Vale para a doca e para o Menu Iniciar da Soleira.", "Draws the icon of each program again: a plate of glass in its color, a bright edge and the figure raised. For the dock and for the Start menu of Soleira.");
+        y += self.c.lines(text, 12.5, Some(self.ui.t.dim), x, y, w) + 14.0;
         for k in Art::ALL {
             let now = self.config.dock.looks.get(k.name()).cloned();
             self.c.text(lang.look_of(k), Font::Text, 13.5, self.ui.t.ink, [x, y, w, 20.0], At::Left);
@@ -1383,6 +1432,6 @@ mod test {
 #[cfg(feature = "photo")]
 impl View {
     pub fn part(&mut self, i: usize) {
-        self.open = Some([Part::Color, Part::Scenes, Part::Keys, Part::Program, Part::Corner, Part::Shape][i]);
+        self.open = Some([Part::Color, Part::Scenes, Part::Keys, Part::Program, Part::Corner, Part::Shape, Part::Icons][i]);
     }
 }

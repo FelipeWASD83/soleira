@@ -67,6 +67,15 @@ pub struct Adjust {
     /// how much of it goes past its icons
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tray_pad: Option<f32>,
+    /// false: no glass, frost or color behind it, and the text goes on the wallpaper
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tray_glass: Option<bool>,
+    /// the size of what is in it, 1 is the one of Windows
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tray_scale: Option<f32>,
+    /// how far from the middle of the bar, away from the edge of the monitor
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tray_lift: Option<f32>,
     /// while something plays, the color is the one of its cover
     #[serde(skip_serializing_if = "Option::is_none")]
     pub music: Option<bool>,
@@ -86,14 +95,54 @@ impl Adjust {
             icons: fit(self.icons, 32.0, 64.0),
             tray_height: fit(self.tray_height, 28.0, 46.0),
             tray_corners: fit(self.tray_corners, 0.0, 23.0),
-            tray_gap: fit(self.tray_gap, 0.0, 12.0),
+            tray_gap: fit(self.tray_gap, 0.0, 1200.0),
             tray_pad: fit(self.tray_pad, 0.0, 40.0),
+            tray_glass: self.tray_glass.filter(|on| !on),
+            tray_scale: fit(self.tray_scale, SCALES[0], SCALES[1]),
+            tray_lift: fit(self.tray_lift, -16.0, 16.0),
             music: self.music,
         }
     }
     pub fn untouched(&self) -> bool {
         *self == Adjust::default()
     }
+}
+
+pub const SCALES: [f32; 2] = [0.6, 1.3];
+/// a piece ends this far from the end of the bar
+const END: f32 = 5.0;
+
+/// Where the corner of the clock should be and its size, in the same way for the piece behind it and for what is on it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Corner {
+    pub scale: f32,
+    /// from the end of the bar to the end of the piece
+    pub gap: f32,
+    /// how far what is on it goes from the end: up to [`END`] only the piece does
+    pub along: f32,
+    /// away from the edge of the monitor
+    pub lift: f32,
+    /// how far it may go to each side
+    pub lifts: [f32; 2],
+    /// how much of the bar the piece takes, across it
+    pub height: f32,
+    pub glass: bool,
+}
+/// How much of the bar the things of the corner take across it. `two`: the time and the date, one over the other.
+pub fn deep(side: Side, two: bool) -> f32 {
+    if side.upright() { 72.0 } else if two { 34.0 } else { 22.0 }
+}
+pub fn corner(style: Style, adjust: &Adjust, thick: f32, deep: f32) -> Corner {
+    let scale = adjust.tray_scale.unwrap_or(1.0);
+    let (own, gap) = if style.dock() || !style.loose() { (None, END * style.dock() as u8 as f32) } else { (adjust.height, adjust.gap.unwrap_or(END)) };
+    let height = adjust.tray_height.or(own).unwrap_or(((thick - 6.0) * scale).clamp(28.0, thick - 2.0)).min(thick - 2.0);
+    let gap = adjust.tray_gap.unwrap_or(gap);
+    let glass = !style.islands() || adjust.tray_glass != Some(false);
+    // it is drawn inside the bar and nowhere else, and the piece does not go past the edge of the monitor either
+    let free = ((thick - deep * scale) / 2.0).max(0.0).floor();
+    let low = if style.islands() && glass { ((thick - height) / 2.0 - 1.0).clamp(0.0, free) } else { free };
+    let lift = adjust.tray_lift.unwrap_or(0.0).clamp(-low, free);
+    Corner { scale, gap, along: (gap - if style.loose() { END } else { 0.0 }).max(0.0), lift, lifts: [-low.floor(), free], height, glass }
 }
 
 /// `windows` follows the accent color of Windows and `wallpaper` what is on the desktop; the others are written as
@@ -204,6 +253,10 @@ pub struct Room {
     pub tray: Option<[f32; 4]>,
     /// where the programs are when they left the bar
     pub dock: Option<[f32; 4]>,
+    /// how far from the end the corner of the clock really is
+    pub shift: f32,
+    /// how much of the bar what is on it takes
+    pub deep: f32,
 }
 
 /// Where a bar should be going.
@@ -213,6 +266,8 @@ pub struct Plan {
     pub radius: f32,
     /// of the piece of the clock, when it is another
     pub corner: Option<f32>,
+    /// the piece of the clock is only a place: nothing is drawn behind it
+    pub hollow: bool,
     pub levels: Levels,
     pub glass: Option<Glass>,
 }
@@ -259,7 +314,7 @@ fn whole(along: [f32; 2], across: [f32; 2], upright: bool) -> [f32; 4] {
     if upright { [across[0], along[0], across[1], along[1]] } else { [along[0], across[0], along[1], across[1]] }
 }
 
-fn islands(room: &Room, along: [f32; 2], across: [f32; 2], gap: f32) -> [Option<[f32; 4]>; MOST] {
+fn islands(room: &Room, along: [f32; 2], across: [f32; 2], gap: f32, end: f32) -> [Option<[f32; 4]>; MOST] {
     let up = room.side.upright();
     let (first, last) = (along[0] + gap, along[1] - gap);
     let mut out = [None; MOST];
@@ -269,8 +324,9 @@ fn islands(room: &Room, along: [f32; 2], across: [f32; 2], gap: f32) -> [Option<
     };
     let mut blocks: Vec<(usize, [f32; 2])> = room.programs.iter().take(MOST - 1).enumerate().skip(room.dock.is_some() as usize).map(|(i, r)| (if i == 0 { PROGRAMS } else { i + 1 }, span(r))).collect();
     if let Some(t) = &room.tray {
-        // the clock lives at the end of the bar, and its island goes until there
-        blocks.push((TRAY, [span(t)[0], last]));
+        // the clock lives at the end of the bar, or of the room it was given, and its island goes until there
+        let from = (split(*t, up).0[0] - PAD).max(first);
+        blocks.push((TRAY, [from, along[1] - end]));
     }
     blocks.retain(|b| b.1[1] - b.1[0] > 1.0);
     blocks.sort_by(|a, b| a.1[0].total_cmp(&b.1[0]));
@@ -303,36 +359,33 @@ pub fn plan(style: Style, adjust: &Adjust, around: &Around, room: &Room) -> Plan
     let (along, across) = split(room.bar, up);
     let thick = across[1] - across[0];
     let mut pieces = [None; MOST];
-    let (mut radius, mut corner) = (0.0, None);
+    let (mut radius, mut round, mut hollow) = (0.0, None, false);
     // the transparent style has pieces too: nobody sees them, and what holds the text up is around them
     let bare = style == Style::Transparent && color.is_none();
     if style.loose() || bare {
         // in a dock these numbers are about the dock, and the tray beside it is a plain island
-        let own = Adjust { tray_height: adjust.tray_height, tray_corners: adjust.tray_corners, tray_gap: adjust.tray_gap, tray_pad: adjust.tray_pad, ..Default::default() };
+        let clock = corner(style, adjust, thick, room.deep);
+        let own = Adjust { tray_corners: adjust.tray_corners, tray_pad: adjust.tray_pad, ..Default::default() };
         let adjust = if style.dock() { &own } else { adjust };
         let inset = ((thick - adjust.height.unwrap_or(thick - 6.0)) / 2.0).clamp(1.0, thick * 0.2);
         let (edge, across) = (across, [across[0] + inset, across[1] - inset]);
         let gap = adjust.gap.unwrap_or(5.0).min((along[1] - along[0]) * 0.2);
         // until the parts of the bar are known, islands are one block
         if style.islands() || bare {
-            pieces = islands(room, along, across, gap);
+            pieces = islands(room, along, across, gap, room.shift + if bare { gap } else { clock.gap.min(END) });
         }
         // the clock is alone: what was chosen for its piece counts. Joined with the programs it is part of theirs
         if style.islands()
             && let Some(p) = pieces[TRAY].as_mut()
         {
-            let (mut a, mut c) = split(*p, up);
-            if let Some(h) = adjust.tray_height {
-                let inset = ((thick - h) / 2.0).clamp(1.0, thick * 0.3);
-                c = [edge[0] + inset, edge[1] - inset];
-            }
-            if let Some(g) = adjust.tray_gap {
-                a[1] = along[1] - g;
-            }
+            let mut a = split(*p, up).0;
+            let inset = ((thick - clock.height) / 2.0).clamp(1.0, thick * 0.3);
+            let c = [edge[0] + inset, edge[1] - inset].map(|v| v + clock.lift * room.side.inward());
+            hollow = !clock.glass;
             if let Some(g) = adjust.tray_pad {
                 a[0] += PAD - g;
             }
-            corner = Some(adjust.tray_corners.or(adjust.corners).unwrap_or(19.0).min((c[1] - c[0]) / 2.0));
+            round = Some(adjust.tray_corners.or(adjust.corners).unwrap_or(19.0).min((c[1] - c[0]) / 2.0));
             *p = whole(a, c, up);
         }
         if pieces.iter().all(Option::is_none) {
@@ -395,7 +448,7 @@ pub fn plan(style: Style, adjust: &Adjust, around: &Around, room: &Room) -> Plan
         tint: chosen(color).map_or([0.0; 4], |(a, _)| [a[0], a[1], a[2], adjust.opacity.unwrap_or(0.35)]),
         tint_to: chosen(color).map_or([0.0; 3], |(_, b)| b),
     });
-    Plan { pieces, radius, corner, levels, glass }
+    Plan { pieces, radius, corner: round, hollow, levels, glass }
 }
 
 #[cfg(test)]
@@ -404,7 +457,7 @@ mod test {
 
     const DARK: Around = Around { light: false, accent: [0.0, 0.47, 0.83], solid: false, paper: None, song: None };
     fn room() -> Room {
-        Room { bar: [0.0, 40.0, 2752.0, 88.0], side: Side::Bottom, programs: vec![[1221.0, 40.0, 1530.0, 88.0]], tray: Some([2498.0, 40.0, 2752.0, 88.0]), dock: None }
+        Room { bar: [0.0, 40.0, 2752.0, 88.0], side: Side::Bottom, programs: vec![[1221.0, 40.0, 1530.0, 88.0]], tray: Some([2498.0, 40.0, 2752.0, 88.0]), dock: None, shift: 0.0, deep: 34.0 }
     }
 
     #[test]
@@ -455,6 +508,46 @@ mod test {
     }
 
     #[test]
+    fn the_corner_goes_where_it_is_told_with_what_is_on_it() {
+        let own = Adjust { tray_gap: Some(105.0), tray_scale: Some(0.8), tray_lift: Some(4.0), ..Default::default() };
+        let c = corner(Style::DockGlass, &own, 48.0, 34.0);
+        assert_eq!((c.scale, c.along, c.lift), (0.8, 100.0, 4.0));
+        // the bar is there and the reading of it already has it moved
+        let mut r = room();
+        (r.dock, r.shift, r.tray) = (Some([1100.0, 10.0, 1650.0, 82.0]), 100.0, Some([2449.0, 40.0, 2652.0, 88.0]));
+        let p = plan(Style::DockGlass, &own, &DARK, &r).pieces[TRAY].unwrap();
+        assert_eq!((p[0], p[2]), (2440.0, 2647.0));
+        // up, away from the edge, and with the height of what is on it
+        assert!((p[1] + p[3] - 2.0 * 60.0).abs() < 0.01 && (p[3] - p[1] - c.height).abs() < 0.01, "{p:?}");
+        // it never goes past the edge of the monitor, whatever is asked
+        for lift in [-16.0, 16.0] {
+            for h in [28.0, 46.0] {
+                let own = Adjust { tray_lift: Some(lift), tray_height: Some(h), ..Default::default() };
+                let c = corner(Style::DockGlass, &own, 48.0, 34.0);
+                assert!(c.lift.abs() <= 7.0 && (48.0 + h) / 2.0 - c.lift <= 47.5, "{lift} {h} {c:?}");
+            }
+        }
+        // a bar that fills the monitor has no piece there, and the corner goes all the way that was asked
+        assert_eq!(corner(Style::Frosted, &Adjust { tray_gap: Some(40.0), ..Default::default() }, 48.0, 34.0).along, 40.0);
+        assert_eq!(corner(Style::Frosted, &Adjust::default(), 48.0, 34.0).along, 0.0);
+    }
+
+    #[test]
+    fn a_corner_with_no_glass_keeps_its_place() {
+        let mut r = room();
+        r.dock = Some([1100.0, 10.0, 1650.0, 82.0]);
+        let own = Adjust { tray_glass: Some(false), ..Default::default() };
+        let (with, without) = (plan(Style::DockGlass, &Adjust::default(), &DARK, &r), plan(Style::DockGlass, &own, &DARK, &r));
+        assert!(without.hollow && !with.hollow);
+        assert_eq!(with.pieces, without.pieces);
+        // alone it is a piece; joined with the programs there is nothing to take away
+        let mut r = room();
+        r.programs[0][2] = 2480.0;
+        assert!(!plan(Style::IslandsGlass, &own, &DARK, &r).hollow);
+        assert_eq!(Adjust { tray_glass: Some(true), ..Default::default() }.sane(), Adjust::default());
+    }
+
+    #[test]
     fn without_the_parts_islands_are_one_block() {
         let r = Room { programs: vec![], tray: None, ..room() };
         assert_eq!(plan(Style::IslandsGlass, &Adjust::default(), &DARK, &r).pieces, plan(Style::FloatingGlass, &Adjust::default(), &DARK, &r).pieces);
@@ -481,7 +574,7 @@ mod test {
 
     #[test]
     fn an_upright_bar_works_the_same() {
-        let r = Room { bar: [40.0, 0.0, 120.0, 1920.0], side: Side::Right, programs: vec![[40.0, 700.0, 120.0, 1100.0]], tray: Some([40.0, 1800.0, 120.0, 1920.0]), dock: None };
+        let r = Room { bar: [40.0, 0.0, 120.0, 1920.0], side: Side::Right, programs: vec![[40.0, 700.0, 120.0, 1100.0]], tray: Some([40.0, 1800.0, 120.0, 1920.0]), dock: None, shift: 0.0, deep: 34.0 };
         let p = plan(Style::IslandsGlass, &Adjust::default(), &DARK, &r);
         assert_eq!(p.pieces[PROGRAMS], Some([43.0, 691.0, 117.0, 1109.0]));
         assert_eq!(p.pieces[TRAY], Some([43.0, 1791.0, 117.0, 1915.0]));

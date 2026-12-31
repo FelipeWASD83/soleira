@@ -4,6 +4,7 @@ pub mod apps;
 pub mod art;
 pub mod bars;
 pub mod cut;
+pub mod glaze;
 pub mod icon;
 pub mod jump;
 pub mod paper;

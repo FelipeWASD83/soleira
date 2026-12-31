@@ -1,10 +1,11 @@
 //! What the menu knows: the programs with their pictures, what the person pinned and how often each thing is opened. It is
 //! kept in a file of its own, `start.json`, and only this process writes it.
+use crate::census::thing;
 use crate::config::Config;
 use crate::ink::{bake, margin};
 use serde::{Deserialize, Serialize};
 use soleira_shell::programs::{self, Pinned, Program, Recent};
-use soleira_shell::{art, icon};
+use soleira_shell::{art, glaze, icon};
 use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 
@@ -85,6 +86,7 @@ fn pins(list: &[Program]) -> Vec<String> {
 pub fn read(asked: std::sync::mpsc::Receiver<Ask>, say: impl Fn(Came)) {
     let mut sent: HashSet<String> = HashSet::new();
     let mut size = (0, false);
+    let mut looks = art::Looks::default();
     while let Ok(a) = asked.recv() {
         match a {
             Ask::Recents => {
@@ -100,8 +102,9 @@ pub fn read(asked: std::sync::mpsc::Receiver<Ask>, say: impl Fn(Came)) {
                 }
             }
             Ask::Look { side, light, pins: missing } => {
-                if (side, light) != size {
-                    size = (side, light);
+                let now = Config::load().dock.looks();
+                if (side, light) != size || now != looks {
+                    (size, looks) = ((side, light), now);
                     sent.clear();
                 }
                 let list = programs::all();
@@ -124,8 +127,8 @@ pub fn read(asked: std::sync::mpsc::Receiver<Ask>, say: impl Fn(Came)) {
                         continue;
                     }
                     sent.insert(id.clone());
-                    let drawn = id.eq_ignore_ascii_case(art::EXPLORER).then(|| Config::load().dock.looks().get(&art::Kind::Files).and_then(|n| art::draw(art::Kind::Files, n, false))).flatten();
-                    if let Some(i) = drawn.or_else(|| icon::of(id, None, None)) {
+                    let files = id.eq_ignore_ascii_case(art::EXPLORER).then(|| thing(art::Kind::Files, looks.get(art::Kind::Files), [1.0; 3], false, looks.glass)).flatten();
+                    if let Some(i) = files.or_else(|| Some(glaze::dressed(icon::of(id, None, None)?, id, None, looks.glass))) {
                         say(Came::Picture(id.clone(), side + 2 * margin(side), bake(&i, side, light)));
                     }
                 }

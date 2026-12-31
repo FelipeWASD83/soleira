@@ -160,7 +160,7 @@ impl Menu {
         sheet.SetBrush(&brush)?;
         stage.Children()?.InsertAtTop(&sheet)?;
         pane.over.Children()?.InsertAtTop(&stage)?;
-        let room = Room { bar: [0.0, 0.0, 400.0, 48.0], side: Side::Bottom, programs: vec![], tray: None, dock: None };
+        let room = Room { bar: [0.0, 0.0, 400.0, 48.0], side: Side::Bottom, programs: vec![], tray: None, dock: None, shift: 0.0, deep: 34.0 };
         // a little more body than the bar has: here there is much to read
         let body = if look.light { [0.96, 0.965, 0.975] } else { [0.10, 0.105, 0.12] };
         let levels = plan(Style::FloatingFrosted, &Adjust::default(), &look, &room).levels;
@@ -309,7 +309,7 @@ impl Menu {
         let levels = Levels { frost: l.frost * much, veil: l.veil * much, tint: l.tint * much, line: l.line * much, shadow: l.shadow * much, ..*l };
         let (mut pieces, mut free) = ([None; MOST], [0.0; MOST]);
         (pieces[0], free[0]) = (Some(e), 1.0);
-        pane.paint(&Picture { pieces, free, radius: [ROUND * self.k; MOST], levels, glass: 0.0, plate: ([0.0; 4], 0.0, 0.0), ends: [0.0, pane.size().Width as f32] })?;
+        pane.paint(&Picture { pieces, free, radius: [ROUND * self.k; MOST], levels, glass: 0.0, hollow: 0.0, plate: ([0.0; 4], 0.0, 0.0), ends: [0.0, pane.size().Width as f32] })?;
         clip.SetLeft(e[0])?;
         clip.SetTop(e[1])?;
         clip.SetRight(e[2])?;

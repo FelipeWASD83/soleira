@@ -43,7 +43,9 @@ Estilos: `transparent`, `frosted`, `color`, `floating-glass`, `floating-frosted`
 Com uma janela encostada na barra ou um painel aberto o estilo muda sozinho. Para escolher ou desligar:
 `Soleira.exe --when window=frosted,panel=auto`, `--when change=off`.
 
-Os três ícones do Windows na doca trocam de desenho: `Soleira.exe --icon start=house,files=box,trash=can`, e `=windows` devolve.
+Os três ícones do Windows na doca trocam de desenho: `Soleira.exe --icon start=house,files=box,trash=can`, e `=windows` devolve. `--glass-icons on|off` liga ou
+desliga os ícones de vidro. No canto do relógio, `--set tray-scale=0.9,tray-gap=40,tray-lift=4,tray-glass=off` muda tamanho, distância, altura
+e vidro, e `--hide clock,date,network,sound,battery,keyboard,arrow,icons,notices,bell,desktop` esconde partes (`none` mostra tudo).
 
 Feita em Rust, com Direct3D 11. Uma DLL pequena em C++ cuida da única coisa que só dá para fazer dentro do Explorer: deixar o
 fundo da barra transparente, e devolver como estava.

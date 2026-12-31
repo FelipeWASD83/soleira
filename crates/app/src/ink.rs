@@ -1,6 +1,6 @@
 //! Pictures and words for the compositor of Windows: icons with their shadow already in them, badges, names. They are made
 //! once, by the processor, and from then on only moved: a graphics card that falls takes none of them away.
-use soleira_shell::icon::Icon;
+use soleira_shell::icon::{Icon, fit};
 use windows::Foundation::Numerics::Matrix3x2;
 use windows::Foundation::Size;
 use windows::Graphics::DirectX::{DirectXAlphaMode, DirectXPixelFormat};
@@ -129,50 +129,6 @@ pub fn margin(side: u32) -> u32 {
     (side as f32 * 0.32).ceil() as u32
 }
 
-/// A square made smaller or bigger with a soft kernel, so that thin lines of an icon neither break nor shine.
-fn fit(bits: &[u8], from: usize, to: usize) -> Vec<f32> {
-    let ratio = from as f32 / to as f32;
-    let wide = ratio.max(1.0);
-    // Mitchell and Netravali, 1/3 and 1/3
-    let kernel = |x: f32| {
-        let x = x.abs();
-        if x < 1.0 { (7.0 * x * x * x - 12.0 * x * x + 16.0 / 3.0) / 6.0 } else if x < 2.0 { (-7.0 / 3.0 * x * x * x + 12.0 * x * x - 20.0 * x + 32.0 / 3.0) / 6.0 } else { 0.0 }
-    };
-    let taps: Vec<Vec<(usize, f32)>> = (0..to)
-        .map(|i| {
-            let c = (i as f32 + 0.5) * ratio - 0.5;
-            let mut t: Vec<(usize, f32)> = ((c - 2.0 * wide).ceil() as i32..=(c + 2.0 * wide).floor() as i32).map(|j| (j.clamp(0, from as i32 - 1) as usize, kernel((j as f32 - c) / wide))).collect();
-            let sum: f32 = t.iter().map(|x| x.1).sum();
-            t.iter_mut().for_each(|x| x.1 /= sum);
-            t
-        })
-        .collect();
-    let mut across = vec![0.0f32; to * from * 4];
-    for y in 0..from {
-        for (x, t) in taps.iter().enumerate() {
-            for (j, w) in t {
-                for c in 0..4 {
-                    across[(y * to + x) * 4 + c] += bits[(y * from + j) * 4 + c] as f32 / 255.0 * w;
-                }
-            }
-        }
-    }
-    let mut out = vec![0.0f32; to * to * 4];
-    for (y, t) in taps.iter().enumerate() {
-        for (j, w) in t {
-            for x in 0..to * 4 {
-                out[y * to * 4 + x] += across[j * to * 4 + x] * w;
-            }
-        }
-    }
-    for p in out.chunks_exact_mut(4) {
-        p[3] = p[3].clamp(0.0, 1.0);
-        for c in 0..3 {
-            p[c] = p[c].clamp(0.0, p[3]);
-        }
-    }
-    out
-}
 /// An icon at `side` pixels and nothing else.
 pub fn small(icon: &Icon, side: u32) -> Vec<u8> {
     fit(&icon.bits, icon.side as usize, side as usize).into_iter().map(|v| (v * 255.0).round() as u8).collect()

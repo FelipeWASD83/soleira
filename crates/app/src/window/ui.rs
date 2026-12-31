@@ -69,7 +69,7 @@ pub struct Ui {
     pub active: Option<u64>,
     pub focus: Option<u64>,
     /// the keyboard is being used, so the focus shows
-    ring: bool,
+    pub ring: bool,
     order: Vec<u64>,
     old_order: Vec<u64>,
     /// where the thing that has the focus is

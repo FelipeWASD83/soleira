@@ -140,6 +140,9 @@ pub struct Desk {
     /// a menu that waits for what Windows knows of the program
     menu: Option<(isize, What)>,
     known: bool,
+    /// the process of the Start menu, and the bar it was opened over
+    clerk: Option<std::process::Child>,
+    start: Option<isize>,
 }
 
 /// Something that may take long, away from the loop.
@@ -157,6 +160,18 @@ fn press(keys: &[VIRTUAL_KEY]) {
 }
 
 impl Desk {
+    /// The process of the Start menu waits hidden, so that it opens at once.
+    pub fn hire(&mut self) {
+        if !self.clerk.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None))) {
+            self.clerk = crate::guard::launch(&["--menu", &std::process::id().to_string()]);
+        }
+    }
+    pub fn dismiss(&mut self) {
+        if let Some(mut c) = self.clerk.take() {
+            let _ = c.kill();
+        }
+        self.start = None;
+    }
     pub fn new(comp: &Compositor, mouth: Mouth) -> Desk {
         let ink = Ink::new(comp).inspect_err(|e| log(&format!("no ink: {e}"))).ok();
         Desk {
@@ -190,6 +205,8 @@ impl Desk {
             looking: 0,
             menu: None,
             known: false,
+            clerk: None,
+            start: None,
         }
     }
     fn of_window(&self, h: isize) -> Option<&str> {
@@ -499,6 +516,9 @@ impl App {
         let (menu, sheet) = (bars::menu(), self.desk.sheet.as_ref().filter(|s| s.open()).and_then(Sheet::of).map(|s| s.0));
         let mut next: Option<u64> = None;
         let mut turned = false;
+        if self.desk.start.is_some() && !crate::menu::shown() {
+            self.desk.start = None;
+        }
         if !front {
             self.desk.clicked = false;
         }
@@ -527,7 +547,9 @@ impl App {
             };
             let mut wants = !fills;
             if fills && d.tucked() {
-                if film || !inside(&edge, 0) {
+                if self.desk.start == Some(bar) {
+                    wants = true;
+                } else if film || !inside(&edge, 0) {
                     self.desk.knock.remove(&bar);
                 } else if let Some(t) = self.desk.knock.get(&bar) {
                     wants = t.elapsed() >= KNOCK;
@@ -538,7 +560,7 @@ impl App {
                 let on = inside(&home, 0) || inside(&RECT { left: board[0], top: board[1], right: board[2], bottom: board[3] }, (10.0 * k) as i32);
                 self.desk.clicked |= front && on;
                 let drag = d.dock.as_ref().is_some_and(|x| x.drag.is_some() || x.focus.is_some());
-                if on || menu || drag || sheet == Some(bar) || front && !self.desk.clicked {
+                if on || menu || drag || sheet == Some(bar) || self.desk.start == Some(bar) || front && !self.desk.clicked {
                     self.desk.used.insert(bar, now);
                 }
                 // it was there for the person who made the window big, too, and not only for who called it
@@ -975,9 +997,15 @@ impl App {
 
     fn click(&mut self, i: usize, w: What) {
         let bar = self.dresses[i].bar.hwnd.0 as isize;
+        if w != What::Start {
+            crate::menu::shut();
+        }
         match w {
             What::Start => {
                 self.fold_now();
+                if self.config.start.own && self.open_start(Some(i), None) {
+                    return;
+                }
                 // the same door of the button and of the key
                 if unsafe { PostMessageW(Some(HWND(bar as _)), WM_SYSCOMMAND, WPARAM(SC_TASKLIST as usize), LPARAM(0)) }.is_err() {
                     press(&[VK_LWIN]);
@@ -1035,7 +1063,51 @@ impl App {
         });
     }
 
+    /// Opens or closes the menu of ours over a dock, or over the end of a monitor that has none.
+    fn open_start(&mut self, i: Option<usize>, monitor: Option<&soleira_glass::monitor::Monitor>) -> bool {
+        let (handle, side, at) = match (i.map(|i| &self.dresses[i]), monitor) {
+            (Some(d), _) => {
+                let mut b = d.stands().first().copied().unwrap_or(d.bar.rect);
+                if let Some(home) = d.dock.as_ref().map(|x| x.home()) {
+                    let r = d.rest();
+                    b = RECT { left: r.left + home[0] as i32, top: r.top + home[1] as i32, right: r.left + home[2] as i32, bottom: r.top + home[3] as i32 };
+                }
+                let mid = ((b.left + b.right) / 2, (b.top + b.bottom) / 2);
+                let at = match d.side {
+                    bars::Side::Bottom => (mid.0, b.top),
+                    bars::Side::Top => (mid.0, b.bottom),
+                    bars::Side::Left => (b.right, mid.1),
+                    bars::Side::Right => (b.left, mid.1),
+                };
+                (d.monitor.handle, d.side, at)
+            }
+            (_, Some(m)) => (m.handle, bars::Side::Bottom, ((m.rect.left + m.rect.right) / 2, m.rect.bottom)),
+            _ => return false,
+        };
+        let open = crate::menu::call(handle.0 as isize, side, at.0, at.1);
+        log(&format!("Start over {at:?}: {open}"));
+        if !open {
+            // it is not there: the one of Windows opens this time, and ours comes back for the next
+            self.desk.hire();
+        }
+        self.desk.start = i.map(|i| self.dresses[i].bar.hwnd.0 as isize).filter(|_| open);
+        self.after(Later::Tuck, 30);
+        open
+    }
+    /// The key of Windows was pressed alone, and the menu of Windows did not open.
+    pub fn start_by_key(&mut self) {
+        let front = unsafe { windows::Win32::Graphics::Gdi::MonitorFromWindow(GetForegroundWindow(), windows::Win32::Graphics::Gdi::MONITOR_DEFAULTTONEAREST) };
+        let i = self.dresses.iter().position(|d| d.monitor.handle == front);
+        self.fold_now();
+        let m = self.monitors.iter().find(|m| m.handle == front).cloned();
+        if !self.open_start(i, m.as_ref()) {
+            let bar = self.dresses.first().map_or(0, |d| d.bar.hwnd.0 as isize);
+            let _ = unsafe { PostMessageW(Some(HWND(bar as _)), WM_SYSCOMMAND, WPARAM(SC_TASKLIST as usize), LPARAM(0)) };
+        }
+    }
+
     fn ask_menu(&mut self, bar: isize, w: What) {
+        crate::menu::shut();
         match w {
             What::Start => {
                 self.fold_now();
@@ -1145,7 +1217,7 @@ impl App {
             What::Trash => Sheet::tip(lang.trash()),
             What::More if matches!(how, Show::Menu(_)) => Sheet::others(&rest),
             What::More => Sheet::tip(lang.more()),
-            What::Line => Sheet::dock(lang, self.desk.hides, self.config.dock.over(), self.config.dock.only_covering),
+            What::Line => Sheet::dock(lang, self.desk.hides, self.config.dock.over(), self.config.dock.only_covering, self.config.start.own),
         };
         let fits = self.desk.sheet.as_ref().is_some_and(|s| s.fits(d, self.around.light));
         if !fits {
@@ -1249,6 +1321,11 @@ impl App {
                 self.config.dock.only_covering = on;
                 self.config.save();
                 self.tuck();
+            }
+            Act::Start(on) => {
+                self.config.start.own = on;
+                self.config.save();
+                self.after(Later::Refresh, 0);
             }
             Act::Hide(on) => {
                 self.config.dock.hide = Some(on);

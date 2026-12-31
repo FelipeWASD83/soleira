@@ -30,13 +30,14 @@ pub enum At {
     Right,
 }
 
+#[derive(Clone)]
 pub struct Canvas {
     pub gpu: Gpu,
     pub c: ID2D1DeviceContext,
     pub factory: ID2D1Factory,
     write: IDWriteFactory,
     brush: ID2D1SolidColorBrush,
-    formats: RefCell<HashMap<(Font, u32), IDWriteTextFormat>>,
+    formats: std::rc::Rc<RefCell<HashMap<(Font, u32), IDWriteTextFormat>>>,
 }
 
 pub fn paint(c: Rgb, a: f32) -> D2D1_COLOR_F {
@@ -55,9 +56,11 @@ fn how(options: D2D1_BITMAP_OPTIONS, alpha: D2D1_ALPHA_MODE) -> D2D1_BITMAP_PROP
 
 impl Canvas {
     pub fn new() -> Result<Canvas> {
+        // the big card has the bar to draw, and maybe a game
+        Canvas::on_card(Gpu::away_from_the_big_card()?)
+    }
+    pub fn on_card(gpu: Gpu) -> Result<Canvas> {
         unsafe {
-            // the big card has the bar to draw, and maybe a game
-            let gpu = Gpu::away_from_the_big_card()?;
             let device = D2D1CreateDevice(&gpu.device.cast::<IDXGIDevice>()?, None)?;
             let c = device.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?;
             let factory = device.GetFactory()?;
@@ -84,8 +87,29 @@ impl Canvas {
             soleira_glass::gpu::factory()?.CreateSwapChainForHwnd(&self.gpu.device, hwnd, &d, None, None)
         }
     }
+    /// A chain of frames for the compositor, where nothing drawn is nothing in the way. Without the bell that the glass waits for,
+    /// which the software card does not have.
+    pub fn loose_chain(gpu: &Gpu, w: u32, h: u32) -> Result<IDXGISwapChain1> {
+        let d = DXGI_SWAP_CHAIN_DESC1 {
+            Width: w.max(1),
+            Height: h.max(1),
+            Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
+            BufferCount: 2,
+            Scaling: DXGI_SCALING_STRETCH,
+            SwapEffect: DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
+            AlphaMode: DXGI_ALPHA_MODE_PREMULTIPLIED,
+            ..Default::default()
+        };
+        unsafe { soleira_glass::gpu::factory()?.CreateSwapChainForComposition(&gpu.device, &d, None) }
+    }
     pub fn target(&self, chain: &IDXGISwapChain1) -> Result<ID2D1Bitmap1> {
         unsafe { self.c.CreateBitmapFromDxgiSurface(&chain.GetBuffer::<IDXGISurface>(0)?, Some(&how(D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW, D2D1_ALPHA_MODE_IGNORE))) }
+    }
+    /// Of a [`Canvas::loose_chain`].
+    pub fn clear_target(&self, swap: &IDXGISwapChain1) -> Result<ID2D1Bitmap1> {
+        unsafe { self.c.CreateBitmapFromDxgiSurface(&swap.GetBuffer::<IDXGISurface>(0)?, Some(&how(D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW, D2D1_ALPHA_MODE_PREMULTIPLIED))) }
     }
     /// A picture to draw on and to draw with.
     pub fn sheet(&self, w: u32, h: u32) -> Result<ID2D1Bitmap1> {
@@ -231,6 +255,20 @@ impl Canvas {
             let mut m = DWRITE_TEXT_METRICS::default();
             let _ = l.GetMetrics(&mut m);
             self.c.cast::<ID2D1RenderTarget>().unwrap().DrawTextLayout(Vector2 { x: b[0], y: b[1] + (b[3] - m.height) / 2.0 }, &l, self.with(c, a), D2D1_DRAW_TEXT_OPTIONS_NONE);
+        }
+    }
+    /// Up to two lines in the middle of a box, from its top. What does not fit ends in dots.
+    pub fn two_lines(&self, s: &str, size: f32, c: Rgb, a: f32, b: Box) {
+        let Ok(l) = self.layout(s, Font::Text, size, b[2], true) else { return };
+        unsafe {
+            let _ = l.SetMaxHeight(b[3]);
+            let _ = l.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+            if let Ok(f) = self.format(Font::Text, size)
+                && let Ok(dots) = self.write.CreateEllipsisTrimmingSign(&f)
+            {
+                let _ = l.SetTrimming(&DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, ..Default::default() }, &dots);
+            }
+            self.c.cast::<ID2D1RenderTarget>().unwrap().DrawTextLayout(Vector2 { x: b[0], y: b[1] }, &l, self.with(c, a), D2D1_DRAW_TEXT_OPTIONS_NONE);
         }
     }
     /// As many lines as it takes, from the top. Returns how tall it was; with no color it only measures.

@@ -77,6 +77,8 @@ pub enum Event {
     Paper,
     /// the colors of the wallpaper in each monitor that was asked about, and whether it is one that moves
     Papers(Vec<(isize, Option<Palette>)>, bool),
+    /// the key of Windows, alone
+    Start,
     /// the colors of the cover of what is playing
     Song(Option<Palette>),
 }

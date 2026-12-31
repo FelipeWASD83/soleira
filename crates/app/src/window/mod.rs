@@ -1,10 +1,10 @@
 //! The window of the program, a process of its own: closing it gives all of its memory back, and the bar never waits for it.
 //! It writes the same file the program reads, and says when it did.
-mod canvas;
+pub mod canvas;
 #[cfg(feature = "photo")]
 mod photo;
 mod sample;
-mod ui;
+pub mod ui;
 mod view;
 
 use crate::config::Config;

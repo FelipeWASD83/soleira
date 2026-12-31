@@ -30,6 +30,7 @@ mod guard;
 mod hand;
 mod ink;
 mod keys;
+mod menu;
 mod mine;
 mod palette;
 mod pane;
@@ -43,6 +44,7 @@ mod style;
 mod tray;
 mod under;
 mod update;
+mod win_key;
 mod window;
 mod words;
 mod works;
@@ -176,6 +178,7 @@ fn main() {
         Some("--restore") => return guard::restore(),
         Some("--quit" | "--sair") => return quit(),
         Some("--window") => return window::run(&args[1..]),
+        Some("--menu") => return menu::run(&args[1..]),
         Some("--style" | "--monitor" | "--set" | "--when" | "--icon") => return dress(&args),
         _ => {}
     }

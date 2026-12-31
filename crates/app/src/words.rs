@@ -122,6 +122,7 @@ words! {
     icons: "Ícones da doca", "Dock icons";
     over_windows: "Por cima das janelas", "Over the windows";
     only_covering: "Só sair se tampar algo", "Only leave when in the way";
+    own_start: "Menu Iniciar da Soleira", "Soleira Start menu";
     hide_itself: "Esconder sozinha", "Hide by itself";
     other_title: "O TranslucentTB está vestindo a barra", "TranslucentTB is dressing the taskbar";
     other_text: "Dois programas na mesma barra brigam. A Soleira não fecha nem remove o outro: a escolha é sua.", "Two programs on the same taskbar fight. Soleira does not close or remove the other one: the choice is yours.";

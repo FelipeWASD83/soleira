@@ -10,8 +10,8 @@ inglês; tela em português e inglês; documentação e commits em português.
 ## Onde está
 
 As seis etapas do pedido estão feitas: a a d com o aval dele ou fotografadas, e (janela, meus estilos, atalhos, instalador, 0.6.0) e
-f (Desktop Glow 1.10.0, onde ela vem desmarcada) em 31/12/2026, juntas, por ordem dele. **A 0.6.0 está instalada no PC dele desde 31/12/2026**
-(pelo `install.ps1` do pacote, com o ok dele); falta ele dizer o que achou. Nada publicado: push e release são decisão dele. Falta também refazer o custo com `tools/cost.py`,
+f (Desktop Glow 1.10.0, onde ela vem desmarcada) em 31/12/2026, juntas, por ordem dele. **A 1.0.0 (31/12/2026, número
+pedido por ele) tem o Menu Iniciar nosso, a doca por cima das janelas e o canto do relógio**, e ele mandou publicar. Falta refazer o custo com `tools/cost.py`,
 com a placa livre. Resultados e números em `docs/pesquisa-barra-de-tarefas.md`: ler antes de mudar qualquer decisão daqui.
 
 ## Regras que não se quebram
@@ -43,6 +43,11 @@ com a placa livre. Resultados e números em `docs/pesquisa-barra-de-tarefas.md`:
   As situações: `scene.rs` diz o que cada estilo vira e quanto esperar antes de acreditar; quem olha as janelas é o `bars.rs`.
   A cor: `palette.rs` tira duas cores de uma imagem (OKLab), `song.rs` ouve a música numa thread, `shell/src/paper.rs` lê o papel
   de parede. Cor que segue alguma coisa muda em 3 s (`SLOW` em `dress.rs`).
+  O Menu Iniciar também é **outro processo** (`Soleira.exe --menu <pid>`, `menu/`), que espera escondido e abre em ~20 ms: `mod.rs` é a
+  janela e a conversa (achado pela classe `Soleira.Menu`), `view.rs` o desenho, `find.rs` a busca e as páginas de Configurações, `book.rs`
+  lê programas, fixados e ícones numa thread e guarda `~/.soleira/start.json`; `shell/src/programs.rs` pergunta ao Windows. `win_key.rs` é
+  a tecla Windows sozinha, por Raw Input, **sem gancho de teclado**. `room.rs` é a doca sem espaço reservado, `under.rs` olha se ela tampa
+  algo, `peek.rs` a borda. Opções: `start.own`, `start.key`, `dock.onlyCovering`.
   A janela é **outro processo** (`Soleira.exe --window`), para a memória dela não ficar na barra: `window/mod.rs` é o laço,
   `view.rs` as telas, `ui.rs` os controles (modo imediato), `canvas.rs` o Direct2D, `sample.rs` as amostras com o vidro de verdade.
   Os dois conversam por arquivo: `config.json` (o programa relê), `preview.json` (o que o mouse experimenta, com o pid de quem
@@ -73,7 +78,7 @@ com a placa livre. Resultados e números em `docs/pesquisa-barra-de-tarefas.md`:
   `look`/`swap` para fotos (os dois pedem os estilos por argumento; sem eles não provam nada). Da doca (`dock.ps1` é a biblioteca delas): `births` (abre 14 vezes), `dock-keys`, `dock-hide`, `dock-look`, `hands` (mouse, menus e
   arrastar), `icons`, `bin`, `leave`, `held` (a janela que morre na mão), `crowd` (40 fixados e 50 janelas; numa tela estreita, `resize-sandbox.ps1 800 922 60`) e `dead`. Das situações e da cor (`stage.ps1` é a biblioteca delas):
   `app` (a vida inteira, do pacote: copiar o zip para `build/sandbox/open/package.zip` antes; instala, clica na janela, atalho,
-  tira, instala de novo), `glow` (o mesmo pelo setup do Desktop Glow: copiar o `DesktopGlow-Setup.exe` para lá antes), `scene`, `unseen` (janelas sem foco, e o custo do mouse), `panel`, `color dark|light`, `music`, `alive`, `blank` (o papel animado que vem preto) e, para fotos, `scene-look dark|light`. **Mexeu no programa? Só as baterias do que mudou**, e `falls`, `held` e `life` quando mexer na DLL, no resgate ou no jeito de abrir e fechar. Rodar todas a cada mudança é exagero (dono, 31/12/2026).
+  tira, instala de novo), `glow` (o mesmo pelo setup do Desktop Glow: copiar o `DesktopGlow-Setup.exe` para lá antes), `scene`, `unseen` (janelas sem foco, e o custo do mouse), `panel`, `color dark|light`, `music`, `alive`, `blank` (o papel animado que vem preto) e, para fotos, `scene-look dark|light`. `over`, `under` (a doca e as janelas) e `start` (o Menu Iniciar inteiro). **Mexeu no programa? Só as baterias do que mudou**, e `falls`, `held` e `life` quando mexer na DLL, no resgate ou no jeito de abrir e fechar. Rodar todas a cada mudança é exagero (dono, 31/12/2026).
 - `SOLEIRA_LOG=arquivo` escreve um diário; `SOLEIRA_HOME=pasta` usa outra configuração.
 - `prove.py`, `tour.py` e `cost.py` usam as cópias em `build\`: copiar depois de compilar.
 
@@ -133,4 +138,10 @@ com a placa livre. Resultados e números em `docs/pesquisa-barra-de-tarefas.md`:
 - **Janela se mexe sem estar na frente** (aberta por outro programa, sem foco): ouvir só a da frente deixava a barra com o visual errado
   até outra coisa acontecer. `ears.rs` ouve a thread de cada janela com botão na barra (`follow_only`), nunca o sistema inteiro: o mouse
   também é uma janela. A bateria `scene` não via isso, porque as janelas dela ganham o foco; quem prova é a `unseen`.
+- **Atalho do Windows com a tecla Win esconde a descida da outra tecla** do Raw Input (Win+E): só a subida chega. Por isso `win_key.rs`
+  guarda quais estão apertadas. Teste que aperta e solta no mesmo milissegundo prova bobagem: segurar 60 ms.
+- Nem toda placa aceita quadros para o compositor (a Intel de mentira do Sandbox recusa): `Gpu::quiet` experimenta uma por uma.
+- `WM_ACTIVATE` pode chegar no meio de um desenho, com o estado emprestado: anotar (`LEFT`) e fechar depois.
+- Na `falls`, o caso `f-held` às vezes reprova com o desenho da doca ainda na tela: é o depurador segurando a thread que tem a janela.
+  A barra em si volta. Olhar a foto antes de julgar.
 - A DLL vale para todas as barras de uma vez: não existe "original do Windows" só num monitor.

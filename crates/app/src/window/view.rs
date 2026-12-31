@@ -1205,6 +1205,19 @@ impl View {
             }
             y += 38.0;
         }
+        let start = self.config.start.clone();
+        if self.ui.switch(&self.c, id("own start", 0), [x, y, w, 30.0], lang.own_start(), start.own) {
+            self.change(None, |c, _, _| c.start.own = !start.own);
+        }
+        y += 34.0;
+        if start.own {
+            if self.ui.switch(&self.c, id("start key", 0), [x, y, w, 30.0], t("Abrir com a tecla Windows", "Open with the Windows key"), start.key) {
+                self.change(None, |c, _, _| c.start.key = !start.key);
+            }
+            y += 34.0;
+        }
+        let text = if start.own { t("Os fixados foram copiados do Iniciar do Windows, que continua lá: desligue aqui para voltar a ele.", "The pins were copied from the Start of Windows, which is still there: turn this off to go back to it.") } else { t("A doca abre o Iniciar do Windows.", "The dock opens the Start of Windows.") };
+        y += self.c.lines(text, 12.5, Some(th.dim), x, y, w) + 12.0;
         self.c.text(t("Idioma", "Language"), Font::Text, 13.5, th.ink, [x, y, w, 20.0], At::Left);
         let codes = ["auto", "pt", "en"];
         let at = codes.iter().position(|c| *c == self.config.lang).unwrap_or(0);

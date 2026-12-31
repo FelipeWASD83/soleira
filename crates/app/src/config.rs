@@ -24,6 +24,7 @@ pub struct Config {
     /// builds of Windows where it already ran for a while without the Explorer falling
     pub proven: Vec<String>,
     pub dock: Docks,
+    pub start: Start,
     /// why it turned itself off, until it is turned on again
     #[serde(skip_serializing_if = "Option::is_none")]
     pub brake: Option<Brake>,
@@ -43,6 +44,20 @@ pub struct Config {
     /// only being tried by the window: it is never written
     #[serde(skip)]
     pub preview: bool,
+}
+/// The Start menu.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Start {
+    /// the dock opens the one of ours
+    pub own: bool,
+    /// and the key of Windows too
+    pub key: bool,
+}
+impl Default for Start {
+    fn default() -> Start {
+        Start { own: true, key: true }
+    }
 }
 /// What all the docks share.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -129,7 +144,7 @@ pub fn style_named(s: &str) -> Option<Style> {
 
 impl Default for Config {
     fn default() -> Config {
-        Config { lang: "auto".into(), on: true, same: false, monitors: BTreeMap::new(), proven: vec![], dock: Docks::default(), brake: None, mine: vec![], worn: None, favorites: vec![], keys: BTreeMap::new(), updates: true, preview: false }
+        Config { lang: "auto".into(), on: true, same: false, monitors: BTreeMap::new(), proven: vec![], dock: Docks::default(), start: Start::default(), brake: None, mine: vec![], worn: None, favorites: vec![], keys: BTreeMap::new(), updates: true, preview: false }
     }
 }
 

@@ -120,6 +120,19 @@ pub fn of_item(item: &IShellItem) -> Option<Icon> {
 pub fn of_path(path: &str) -> Option<Icon> {
     of_item(&unsafe { SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(path), None) }.ok()?)
 }
+/// A photo made square, with nothing cut from around it.
+pub fn photo(path: &str, side: i32) -> Option<Icon> {
+    unsafe {
+        let from: IShellItemImageFactory = SHCreateItemFromParsingName(&HSTRING::from(path), None).ok()?;
+        let bmp = from.GetImage(SIZE { cx: side, cy: side }, SIIGBF_THUMBNAILONLY | SIIGBF_BIGGERSIZEOK).ok()?;
+        let got = read(bmp);
+        let _ = DeleteObject(bmp.into());
+        let (w, h, mut bits) = got.filter(|p| p.0 == p.1)?;
+        // a photo has no transparency, and some come without saying it
+        bits.chunks_exact_mut(4).for_each(|p| p[3] = 255);
+        Some(Icon { side: w, bits, color: [1.0; 3] }).filter(|_| h > 0)
+    }
+}
 /// The one a window carries, for programs the shell does not know.
 fn of_window(h: isize) -> Option<Icon> {
     unsafe {

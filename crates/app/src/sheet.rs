@@ -49,6 +49,8 @@ pub enum Act {
     Hide(bool),
     Over(bool),
     Covering(bool),
+    /// the Start menu of ours
+    Start(bool),
 }
 #[derive(Clone, Debug)]
 pub enum Show {
@@ -181,11 +183,11 @@ impl Sheet {
         let (open, shut): (Vec<&Found>, Vec<&Found>) = list.iter().partition(|p| !p.windows.is_empty());
         Content::Menu(open.into_iter().chain(shut).map(|p| Line::Row(p.name.clone(), Act::Program(p.id.clone()), !p.windows.is_empty())).collect())
     }
-    pub fn dock(l: Lang, hides: bool, over: bool, covering: bool) -> Content {
+    pub fn dock(l: Lang, hides: bool, over: bool, covering: bool, own: bool) -> Content {
         let icons = Kind::ALL.into_iter().map(|k| Line::Row(l.look_of(k).into(), Act::Looks(k), false));
         let floats = over && !hides;
         let only = floats.then(|| Line::Row(l.only_covering().into(), Act::Covering(!covering), covering));
-        Content::Menu(icons.chain([Line::Cut, Line::Row(l.over_windows().into(), Act::Over(!over), floats)]).chain(only).chain([Line::Row(l.hide_itself().into(), Act::Hide(!hides), hides)]).collect())
+        Content::Menu(icons.chain([Line::Cut, Line::Row(l.over_windows().into(), Act::Over(!over), floats)]).chain(only).chain([Line::Row(l.hide_itself().into(), Act::Hide(!hides), hides), Line::Cut, Line::Row(l.own_start().into(), Act::Start(!own), own)]).collect())
     }
     pub fn looks(l: Lang, k: Kind, side: u32, list: &[(Option<&'static str>, Tile)], now: Option<&'static str>) -> Content {
         Content::Looks(side, list.iter().map(|(n, t)| (t.clone(), l.look(*n), Act::Look(k, *n), *n == now)).collect())

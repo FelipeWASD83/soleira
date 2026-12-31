@@ -22,6 +22,9 @@ a cor, as situações e os atalhos. Mexer num estilo pronto cria uma cópia sua,
 O ícone perto do relógio abre a janela com um clique; com o botão direito, traz os favoritos, pausar e sair. Fechar a janela não
 fecha a Soleira.
 
+O Iniciar da doca (e a tecla Windows) abre o menu da Soleira: escreva o que quer abrir, ou arrume os seus fixados. Prefere o do Windows?
+Clique com o botão direito no risco da doca e desligue "Menu Iniciar da Soleira".
+
 Para ter a barra do Windows de volta: "Pausar" ou "Sair" no ícone, **Ctrl+Alt+Shift+B**, ou "Devolver a barra do Windows" no Menu
 Iniciar. Os dois últimos funcionam mesmo com o programa travado.
 

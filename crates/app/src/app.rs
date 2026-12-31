@@ -340,6 +340,9 @@ impl App {
     fn refresh(&mut self) {
         self.around = around::look();
         self.calm = around::calm();
+        let own = self.wants() && self.config.start.own;
+        crate::win_key::listen(own && self.config.start.key, &self.ears.mouth);
+        if own { self.desk.hire() } else { self.desk.dismiss() }
         if !self.wants() {
             self.undress();
             return self.tell();
@@ -882,7 +885,7 @@ impl App {
         }
         // the same bars in other numbers, as when a value is being dragged: nothing has to be looked at again
         let shapes = |c: &Config| c.monitors.iter().map(|(id, l)| (id.clone(), l.style)).collect::<Vec<_>>();
-        if !self.dresses.is_empty() && c.on && old.on && c.same == old.same && c.dock == old.dock && shapes(c) == shapes(&old) {
+        if !self.dresses.is_empty() && c.on && old.on && c.same == old.same && c.dock == old.dock && c.start == old.start && shapes(c) == shapes(&old) {
             self.change();
             self.after(Later::Scene, 0);
             self.follow_sources();
@@ -947,6 +950,7 @@ impl App {
         match e {
             Event::End => return false,
             Event::Pick(c) => return self.choose(c),
+            Event::Start => self.start_by_key(),
             Event::Key(i) => {
                 let Some((name, _)) = self.armed.get((i - 1).max(0) as usize).cloned() else { return true };
                 let p = if name == keys::NEXT {
@@ -1291,5 +1295,6 @@ impl App {
 
     pub fn finish(&mut self) {
         self.undress();
+        self.desk.dismiss();
     }
 }

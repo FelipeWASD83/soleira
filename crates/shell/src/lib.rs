@@ -8,5 +8,6 @@ pub mod icon;
 pub mod jump;
 pub mod paper;
 pub mod parts;
+pub mod programs;
 pub mod room;
 pub mod tap;

@@ -110,6 +110,14 @@ impl Gpu {
         }
     }
 
+    /// For the little that has to be quick on every computer: the first card that `serves`, the integrated one before the others
+    /// and software after them all.
+    pub fn quiet(serves: impl Fn(&Gpu) -> bool) -> Result<Gpu> {
+        let f = factory()?;
+        let all = (0..).map_while(|i| unsafe { f.EnumAdapters1(i) }.ok());
+        adapter_of(INTEL).into_iter().chain(all).filter_map(|a| Gpu::new(Some(&a)).ok()).find(&serves).map_or_else(|| Gpu::new(None), Ok)
+    }
+
     /// Another handle to the same device, for a thread that only creates things with it.
     pub fn share(&self) -> Gpu {
         Gpu { device: self.device.clone(), ctx: self.ctx.clone(), luid: self.luid, name: self.name.clone(), vs: self.vs.clone(), smooth: self.smooth.clone(), point: self.point.clone() }

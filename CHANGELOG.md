@@ -8,8 +8,8 @@ Um Menu Iniciar novo, e a doca por cima das janelas.
 - **Menu Iniciar da Soleira**: sai da doca, já recebe o que você escreve e acha programas, ajustes do Windows e pastas. Tem
   Fixados (arraste para mudar a ordem), Todos em ordem alfabética e Recentes, que só aparecem quando você abre a aba. Abre
   pela doca e pela tecla Windows. Para voltar ao do Windows, basta desligar no menu da doca ou na janela.
-- **Por cima das janelas**: a doca não reserva mais espaço. Com uma janela maximizada ela se esconde e volta quando o mouse
-  encosta na borda.
+- **Por cima das janelas**: a doca não reserva mais espaço. Com uma janela maximizada ela se esconde, e volta quando o
+  mouse passa pela parte de baixo da tela.
 - **Só sair se tampar algo**: a doca olha o que está embaixo dela e só se esconde se houver algo para tampar.
 - **Canto do relógio**: escolha o que aparece ali, e use as opções que o menu do Windows não oferecia com a barra recortada.
 

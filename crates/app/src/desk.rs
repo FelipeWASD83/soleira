@@ -36,8 +36,12 @@ const PEEK: u64 = 420;
 const TIP: u64 = 90;
 /// time to cross from the dock to what it showed
 const GRACE: u64 = 260;
-/// resting this long on the edge brings a dock that is away
-const KNOCK: Duration = Duration::from_millis(70);
+/// a dock that is away comes when the pointer touches the edge, or passes slowly by the strip next to it, this wide in units
+const STRIP: f32 = 12.0;
+const KNOCK: Duration = Duration::from_millis(110);
+/// how often it is asked where the pointer is: far from there, and near
+const FAR: u64 = 120;
+const NEAR: u64 = 30;
 /// and this long after the last use of it, it goes again
 const STAY: Duration = Duration::from_millis(480);
 /// files held this long over a program that is open bring it to the front
@@ -116,6 +120,8 @@ pub struct Desk {
     edges: HashMap<isize, Hand>,
     /// since when the pointer is at one
     knock: HashMap<isize, Instant>,
+    /// whether a film has the monitor of a dock that is away, and when that was seen
+    films: HashMap<isize, (Instant, bool)>,
     /// when somebody last had something to do with a dock that is over a window
     used: HashMap<isize, Instant>,
     /// who looks at what is under each dock, while a window fills its monitor
@@ -190,6 +196,7 @@ impl Desk {
             reopen: false,
             edges: HashMap::new(),
             knock: HashMap::new(),
+            films: HashMap::new(),
             used: HashMap::new(),
             unders: HashMap::new(),
             unders_made: 0,
@@ -538,23 +545,36 @@ impl App {
             let past = soleira_shell::room::slid(&home, d.side, 1.0);
             let beside = self.monitors.iter().any(|o| o.handle != d.monitor.handle && past.left < o.rect.right && past.right > o.rect.left && past.top < o.rect.bottom && past.bottom > o.rect.top);
             let fills = way && !beside;
-            let film = d.tucked() && bars::film(&m);
             let edge = match d.side {
                 bars::Side::Bottom => RECT { top: m.bottom - 2, ..m },
                 bars::Side::Top => RECT { bottom: m.top + 2, ..m },
                 bars::Side::Left => RECT { right: m.left + 2, ..m },
                 bars::Side::Right => RECT { left: m.right - 2, ..m },
             };
+            // the window at the edge only sees what is over it, and the strip has to leave the clicks to who is under
+            let near = {
+                let (s, far) = ((STRIP * k) as i32, (160.0 * k) as i32);
+                let by = |n: i32| RECT { left: m.left.max(edge.left - n), top: m.top.max(edge.top - n), right: m.right.min(edge.right + n), bottom: m.bottom.min(edge.bottom + n) };
+                (inside(&by(s), 0), inside(&by(far), 0))
+            };
+            let film = d.tucked() && {
+                let seen = self.desk.films.entry(bar).or_insert((now - Duration::from_secs(9), false));
+                if now - seen.0 > Duration::from_millis(if near.0 { 200 } else { 1500 }) {
+                    *seen = (now, bars::film(&m));
+                }
+                seen.1
+            };
             let mut wants = !fills;
             if fills && d.tucked() {
                 if self.desk.start == Some(bar) {
                     wants = true;
-                } else if film || !inside(&edge, 0) {
+                } else if film || !near.0 {
                     self.desk.knock.remove(&bar);
-                } else if let Some(t) = self.desk.knock.get(&bar) {
-                    wants = t.elapsed() >= KNOCK;
-                    next = Some(next.unwrap_or(30).min(30));
+                } else {
+                    wants = inside(&edge, 0) || self.desk.knock.entry(bar).or_insert(now).elapsed() >= KNOCK;
                 }
+                let wait = if near.1 { NEAR } else { FAR };
+                next = Some(next.unwrap_or(wait).min(wait));
             } else if fills {
                 let board = d.board().unwrap_or_default().map(|v| v as i32);
                 let on = inside(&home, 0) || inside(&RECT { left: board[0], top: board[1], right: board[2], bottom: board[3] }, (10.0 * k) as i32);
@@ -719,9 +739,8 @@ impl App {
             } else if let Some(bar) = self.desk.edges.iter().find(|e| e.1.hwnd.0 as isize == h).map(|e| *e.0)
                 && matches!(t, Touch::Move(..) | Touch::Over(..))
             {
-                // only passing by is not asking for it
                 self.desk.knock.entry(bar).or_insert_with(Instant::now);
-                self.after(Later::Tuck, KNOCK.as_millis() as u64 + 5);
+                self.after(Later::Tuck, 0);
             }
         }
     }

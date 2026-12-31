@@ -43,6 +43,10 @@ impl Sizes {
         let (top, under) = (top + more, under + more);
         Sizes { side, gap: 15.0 * f, pad: 15.0 * f, top, under, height: side + top + under }
     }
+    /// How far from the edge of the monitor a dock with these choices is, and how tall, while there is room for all of it.
+    pub fn stands(a: &Adjust) -> [f32; 2] {
+        [a.gap.unwrap_or(6.0).min(60.0), Sizes::of(a.icons.unwrap_or(44.0), a.height).height]
+    }
     pub fn step(&self) -> f32 {
         self.side + self.gap
     }

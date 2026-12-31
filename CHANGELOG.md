@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.1 (31/12/2026)
+
+- **O vidro do canto do relógio pode ter a altura da doca**, alinhado com ela em cima e embaixo. No fim do controle de altura ele acompanha a
+  doca quando ela muda de tamanho, e o que está nele sobe para o meio, até onde a barra do Windows deixa. Os cantos vão até a metade da altura.
+
 ## 1.2.0 (31/12/2026)
 
 - **Menu Iniciar de vidro líquido**, nos estilos de vidro: o que está atrás dobra na borda e aparece borrado no miolo. Nos estilos foscos ele

@@ -258,9 +258,9 @@ impl Dress {
         let (r, k) = (home(&self.bar.rect, &self.monitor.rect), self.monitor.scale);
         let (wide, tall, up) = (r.right - r.left, r.bottom - r.top, self.side.upright());
         self.deep = deep(self.side, two);
-        let c = corner(self.style, &self.adjust, if up { wide } else { tall } as f32 / k, self.deep);
         // it goes until the programs, wherever they are, and never over them
         let room = self.room();
+        let c = corner(self.style, &self.adjust, if up { wide } else { tall } as f32 / k, self.deep, room.stands());
         let end = room.bar[up as usize + 2];
         let stop = room.dock.into_iter().chain(room.programs.iter().skip(room.dock.is_some() as usize).copied()).map(|p| p[up as usize + 2]).fold(room.bar[up as usize].midpoint(end), f32::max);
         tap::Corner { wide: wide as u32, tall: tall as u32, scale: c.scale, along: c.along, across: c.lift * self.side.inward(), space: self.adjust.tray_space.unwrap_or(0.0), room: if c.along > 0.0 { (end - stop - NEAR).max(1.0) } else { 0.0 }, ..Default::default() }
@@ -618,11 +618,24 @@ impl Dress {
         }
     }
 
+    /// How much more than the bar a piece has to go to be gone with it: more than once when it is taller.
+    fn farther(&self, r: &[f32; 4]) -> f32 {
+        if self.slip == [0.0; 2] {
+            return 1.0;
+        }
+        let (b, a, up) = (home(&self.bar.rect, &self.monitor.rect), self.rest(), self.side.upright());
+        let (from, to, off) = if up { (b.left, b.right, a.left) } else { (b.top, b.bottom, a.top) };
+        let i = !up as usize;
+        let reach = if self.side.inward() < 0.0 { (to - off) as f32 - r[i] } else { r[i + 2] - (from - off) as f32 };
+        // its shadow goes too
+        ((reach + 12.0 * self.monitor.scale) / (to - from).max(1) as f32).max(1.0)
+    }
     fn pieces(&self) -> [Option<[f32; 4]>; MOST] {
         std::array::from_fn(|i| {
             let mut r = self.here[i].then(|| self.edges[i].map(|s| s.x))?;
             // when the bar hides, what stands behind it goes along
-            (0..4).for_each(|n| r[n] += self.slip[n % 2]);
+            let far = self.farther(&r);
+            (0..4).for_each(|n| r[n] += self.slip[n % 2] * far);
             if i == PROGRAMS
                 && let Some(d) = &self.dock
                 && self.rise.x > 0.0

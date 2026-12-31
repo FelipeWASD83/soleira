@@ -121,7 +121,7 @@ impl Painter {
         let light = s.around.light;
 
         // where things would be on a real bar of this width
-        let clock = corner(s.style, &s.adjust, BAR, deep(Side::Bottom, false));
+        let clock = corner(s.style, &s.adjust, BAR, deep(Side::Bottom, false), Some(Sizes::stands(&s.adjust)));
         // a sample is much narrower than a bar
         let (long, shift) = (78.0 * clock.scale, clock.along.min(w * 0.12));
         let tray = [w - shift - long, h - BAR, w - shift, h];
@@ -153,6 +153,7 @@ impl Painter {
             room.programs = vec![[from, h - BAR, from + n as f32 * 44.0, h]];
             places.extend((0..n).map(|i| (i, [from + i as f32 * 44.0 + 10.0, h - BAR + 12.0, 24.0])));
         }
+        let clock = corner(s.style, &s.adjust, BAR, room.deep, room.stands());
         let plan = plan(s.style, &s.adjust, &s.around, &room);
         let rounds: Vec<f32> = (0..plan.pieces.len()).map(|i| if i == 0 && s.style.dock() { dock_round } else { plan.round_of(i) }).collect();
         let ends = room.dock.map_or([0.0, w], |d| [d[0], d[2]]);

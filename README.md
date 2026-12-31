@@ -45,7 +45,7 @@ Com uma janela encostada na barra ou um painel aberto o estilo muda sozinho. Par
 
 Os três ícones do Windows na doca trocam de desenho: `Soleira.exe --icon start=house,files=box,trash=can`, e `=windows` devolve. `--glass-icons on|off` liga ou
 desliga os ícones de vidro. No canto do relógio, `--set tray-scale=0.9,tray-gap=40,tray-lift=4,tray-glass=off` muda tamanho, distância, altura
-e vidro; o vidro só dele aceita `tray-height`, `tray-corners`, `tray-pad`, `tray-tail`, `tray-space`, `tray-clear`, `tray-refraction`, `tray-blur`, `tray-shine`,
+e vidro; o vidro só dele aceita `tray-height` (110 fica da altura da doca), `tray-corners`, `tray-pad`, `tray-tail`, `tray-space`, `tray-clear`, `tray-refraction`, `tray-blur`, `tray-shine`,
 `tray-color` e `tray-opacity` (sem vidro, `tray-halo`). `--hide clock,date,network,sound,battery,keyboard,arrow,icons,notices,bell,desktop` esconde partes (`none` mostra tudo).
 
 Feita em Rust, com Direct3D 11. Uma DLL pequena em C++ cuida da única coisa que só dá para fazer dentro do Explorer: deixar o

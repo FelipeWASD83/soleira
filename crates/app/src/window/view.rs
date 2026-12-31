@@ -9,7 +9,7 @@ use crate::mine::Pick;
 use crate::palette::Palette;
 use crate::preview;
 use crate::scene::Scene;
-use crate::style::{Adjust, Around, Color, OWN, SCALES, SPACES, biggest, Style, corner, deep, readable};
+use crate::style::{AS_THE_DOCK, Adjust, Around, Color, OWN, SCALES, SPACES, biggest, Style, corner, deep, readable};
 use crate::tray::colors;
 use crate::update::{Now, Release};
 use crate::words::Lang;
@@ -978,8 +978,10 @@ impl View {
         let a = l.adjusted();
         let (corners, gap) = if l.style.dock() { (19.0, 5.0) } else if l.style.loose() { (a.corners.unwrap_or(19.0).round(), a.gap.unwrap_or(5.0).round()) } else { (19.0, 0.0) };
         let deep = deep(Side::Bottom, self.config.corner.two());
-        let now = corner(l.style, &a, 48.0, deep);
-        let own = corner(l.style, &Adjust { tray_height: None, ..a }, 48.0, deep);
+        let dock = l.style.dock().then(|| crate::dock::Sizes::stands(&a));
+        let now = corner(l.style, &a, 48.0, deep, dock);
+        let own = corner(l.style, &Adjust { tray_height: None, ..a }, 48.0, deep, dock);
+        let tallest = dock.map_or(46.0, |d| d[1].max(46.0).round());
         let alone = l.style.islands();
         let head = |v: &mut Self, name: &str, y: f32| {
             v.c.text(name, Font::Title, 14.0, v.ui.t.ink, [x, y + 4.0, w, 24.0], At::Left);
@@ -991,7 +993,7 @@ impl View {
         // as far as the programs in the middle, on the monitor that is being changed
         let far = self.here.get(self.target()).map_or(1000.0, |m| (m.rect.right - m.rect.left) as f32 / m.scale / 2.0 - 250.0).clamp(200.0, 1200.0);
         y = self.value(t("Distância da ponta", "Distance from the end"), " px", x, y, w, a.tray_gap, gap, [0.0, far], |a, v| a.tray_gap = v);
-        y = self.value(t("Subir ou descer", "Up or down"), " px", x, y, w, a.tray_lift.map(|_| now.lift), 0.0, now.lifts, |a, v| a.tray_lift = v);
+        y = self.value(t("Subir ou descer", "Up or down"), " px", x, y, w, a.tray_lift.map(|_| now.moved), 0.0, now.lifts, |a, v| a.tray_lift = v);
         if self.config.corner.two() {
             let th = self.ui.t;
             y += self.c.lines(t("Relógio com data, ou o teclado, têm duas linhas e enchem a barra antes. Sem eles o tamanho vai até 200%.", "The clock with its date, or the keyboard, have two lines and fill the bar sooner. Without them the size goes up to 200%."), 12.5, Some(th.dim), x, y - 6.0, w) + 8.0;
@@ -1005,8 +1007,12 @@ impl View {
             }
             y += 38.0;
             if now.glass {
-                y = self.value(t("Altura", "Height"), " px", x, y, w, a.tray_height, own.height.round(), [20.0, 46.0], |a, v| a.tray_height = v);
-                y = self.value(t("Cantos", "Corners"), " px", x, y, w, a.tray_corners, corners.min(23.0), [0.0, 23.0], |a, v| a.tray_corners = v);
+                y = self.value(t("Altura", "Height"), " px", x, y, w, a.tray_height.map(|_| now.height.round()), own.height.round(), [20.0, tallest], |a, v| a.tray_height = v.map(|v| if v > 46.0 && v >= crate::dock::Sizes::stands(a)[1].round() { AS_THE_DOCK } else { v }));
+                if dock.is_some() {
+                    let th = self.ui.t;
+                    y += self.c.lines(t("No fim, fica da altura da doca e acompanha ela.", "All the way, it is as tall as the dock and follows it."), 12.5, Some(th.dim), x, y - 6.0, w) + 6.0;
+                }
+                y = self.value(t("Cantos", "Corners"), " px", x, y, w, a.tray_corners.map(|v| v.min(now.height / 2.0)), if dock.is_some() { now.round.round() } else { corners.min(23.0) }, [0.0, (now.height / 2.0).round().max(23.0)], |a, v| a.tray_corners = v);
                 y = self.value(t("Folga antes dos ícones", "Room before the icons"), " px", x, y, w, a.tray_pad, 9.0, [0.0, 40.0], |a, v| a.tray_pad = v);
                 y = self.value(t("Folga depois dos ícones", "Room after the icons"), " px", x, y, w, a.tray_tail, 0.0, [0.0, 40.0], |a, v| a.tray_tail = v);
             }

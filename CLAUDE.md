@@ -62,6 +62,8 @@ com a placa livre. Resultados e números em `docs/pesquisa-barra-de-tarefas.md`:
   Windows continuam abrindo no canto de sempre. Bateria: `corner` (`old` começa com a DLL antiga dentro, `dark`).
   Desde a 1.2.0 ele tem vidro próprio: `Own` em `glass/src/material.rs` (por peça, no `own`/`hue`/`shape.w` do cbuffer), campos `tray_*` do
   `Adjust`, e `biggest` limita o tamanho ao que cabe (com duas linhas, relógio com data ou teclado, bem menos que 200%). A bateria é `corner-glass`.
+  Na doca o vidro dele cresce para fora da faixa da barra, até a altura dela (`AS_THE_DOCK`, bateria `corner-tall`): `foot` é onde a peça
+  pisa e `lift` o quanto o conteúdo sobe, que é menos, porque o Windows só o desenha dentro da barra.
   A janela dos ícones ocultos abre centrada na seta e saía da tela: `keep_whole` em `bars.rs` a traz de volta (bateria `overflow`).
 - **Menu Iniciar de vidro (1.2.0):** `menu/glaze.rs`. A placa nasce numa thread; o fosco fica por baixo até o vidro ter visto o fundo (~100 ms).
   Só com estilo de vidro naquele monitor, transparência do Windows ligada e `start.glass`. Bateria `start-glass [dark]`. O processo do menu fica com ~85 MB.

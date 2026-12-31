@@ -115,8 +115,8 @@ impl Adjust {
             height: fit(self.height, 34.0, 110.0),
             gap: fit(self.gap, 0.0, 200.0),
             icons: fit(self.icons, 32.0, 64.0),
-            tray_height: fit(self.tray_height, 20.0, 46.0),
-            tray_corners: fit(self.tray_corners, 0.0, 23.0),
+            tray_height: fit(self.tray_height, 20.0, AS_THE_DOCK),
+            tray_corners: fit(self.tray_corners, 0.0, AS_THE_DOCK / 2.0),
             tray_gap: fit(self.tray_gap, 0.0, 1200.0),
             tray_pad: fit(self.tray_pad, 0.0, 40.0),
             tray_glass: self.tray_glass.filter(|on| !on),
@@ -144,6 +144,8 @@ impl Adjust {
 }
 
 pub const SCALES: [f32; 2] = [0.5, 2.0];
+/// The tallest the glass of the corner may be told to be: more than any dock, so it is always the height of the one there is.
+pub const AS_THE_DOCK: f32 = 110.0;
 pub const SPACES: [f32; 2] = [-8.0, 24.0];
 /// How big what is on the corner may be: it is drawn inside the bar, and past it nothing would show.
 pub fn biggest(thick: f32, deep: f32) -> f32 {
@@ -162,30 +164,50 @@ pub struct Corner {
     pub along: f32,
     /// how much of that is glass past the last thing
     pub tail: f32,
-    /// away from the edge of the monitor
+    /// how far from the middle of the bar its things are, away from the edge of the monitor
     pub lift: f32,
-    /// how far it may go to each side
+    /// how much of that was asked for, and how far it may go to each side
+    pub moved: f32,
     pub lifts: [f32; 2],
-    /// how much of the bar the piece takes, across it
+    /// how tall the piece is, how far from the edge of the monitor it stands, and its corners when nobody chose them
     pub height: f32,
+    pub foot: f32,
+    pub round: f32,
     pub glass: bool,
 }
 /// How much of the bar the things of the corner take across it. `two`: the time and the date, one over the other.
 pub fn deep(side: Side, two: bool) -> f32 {
     if side.upright() { 72.0 } else if two { 34.0 } else { 22.0 }
 }
-pub fn corner(style: Style, adjust: &Adjust, thick: f32, deep: f32) -> Corner {
+/// `dock`: how far from the edge it is and how tall, when there is one. Beside it the piece may be as tall as it is.
+pub fn corner(style: Style, adjust: &Adjust, thick: f32, deep: f32, dock: Option<[f32; 2]>) -> Corner {
     let scale = adjust.tray_scale.unwrap_or(1.0).min(biggest(thick, deep));
     let tail = if style.islands() { adjust.tray_tail.unwrap_or(0.0) } else { 0.0 };
     let (own, gap) = if style.dock() || !style.loose() { (None, END * style.dock() as u8 as f32) } else { (adjust.height, adjust.gap.unwrap_or(END)) };
-    let height = adjust.tray_height.or(own).unwrap_or(((thick - 6.0) * scale).clamp(28.0, thick - 2.0)).min(thick - 2.0);
+    let height = adjust.tray_height.or(own).unwrap_or(((thick - 6.0) * scale).clamp(28.0, thick - 2.0));
+    let dock = dock.filter(|d| style.dock() && d[1] > thick);
+    let height = height.min(dock.map_or(thick - 2.0, |d| d[1]));
     let gap = adjust.tray_gap.unwrap_or(gap);
     let glass = !style.islands() || adjust.tray_glass != Some(false);
     // it is drawn inside the bar and nowhere else, and the piece does not go past the edge of the monitor either
     let free = ((thick - deep * scale) / 2.0).max(0.0).floor();
-    let low = if style.islands() && glass { ((thick - height) / 2.0 - 1.0).clamp(0.0, free) } else { free };
-    let lift = adjust.tray_lift.unwrap_or(0.0).clamp(-low, free);
-    Corner { scale, gap, along: (gap - if style.loose() { END } else { 0.0 }).max(0.0) + tail, tail, lift, lifts: [-low.floor(), free], height, glass }
+    // taller than the bar it goes, little by little, to where the dock stands, until it is as tall and in line with it
+    let plain = thick - 6.0;
+    let near = dock.map_or(0.0, |d| ((height - plain) / (d[1] - plain)).clamp(0.0, 1.0));
+    let foot = dock.filter(|_| near > 0.0).map_or(((thick - height) / 2.0).clamp(1.0, thick * 0.3), |d| 3.0 + (d[0] - 3.0) * near);
+    // one line alone has some air around it
+    let seen = if deep < 30.0 { deep - 4.0 } else { deep } * scale;
+    let most = ((thick - seen) / 2.0).max(0.0).floor();
+    // a dock far from the edge: what cannot go up that much still has glass under it
+    let foot = if near > 0.0 { foot.min((thick / 2.0 + most - seen / 2.0 - 3.0).max(1.0)) } else { foot };
+    // and what is on it stays in its middle, as far as the bar lets it: nothing of it is seen past the bar
+    let up = if glass { (foot + height / 2.0 - thick / 2.0).max(0.0) * (near > 0.0) as u8 as f32 } else { 0.0 };
+    let low = if style.islands() && glass { (foot - 1.0).clamp(0.0, free) } else { free };
+    let lifts = [-low.floor(), if up > 0.0 { (free - up).max(0.0).floor() } else { free }];
+    let moved = adjust.tray_lift.unwrap_or(0.0).clamp(-low, lifts[1]);
+    let round = dock.map_or(19.0, |d| 19.0 + (adjust.corners.unwrap_or(26.0 * (d[1] / 72.0).sqrt()).min(d[1] / 2.0) - 19.0) * near);
+    let lift = if up > 0.0 { (up + moved).min(most) } else { moved };
+    Corner { scale, gap, along: (gap - if style.loose() { END } else { 0.0 }).max(0.0) + tail, tail, lift, moved, lifts, height, foot: foot + moved, round, glass }
 }
 
 /// `windows` follows the accent color of Windows and `wallpaper` what is on the desktop; the others are written as
@@ -302,6 +324,15 @@ pub struct Room {
     pub deep: f32,
 }
 
+impl Room {
+    /// How far from the edge of the monitor the dock is, and how tall.
+    pub fn stands(&self) -> Option<[f32; 2]> {
+        let up = self.side.upright();
+        let (d, b) = (split(self.dock?, up).1, split(self.bar, up).1);
+        Some([if self.side.inward() < 0.0 { b[1] - d[1] } else { d[0] - b[0] }, d[1] - d[0]])
+    }
+}
+
 /// Where a bar should be going.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Plan {
@@ -411,7 +442,7 @@ pub fn plan(style: Style, adjust: &Adjust, around: &Around, room: &Room) -> Plan
     let bare = style == Style::Transparent && color.is_none();
     if style.loose() || bare {
         // in a dock these numbers are about the dock, and the tray beside it is a plain island
-        let clock = corner(style, adjust, thick, room.deep);
+        let clock = corner(style, adjust, thick, room.deep, room.stands());
         let own = Adjust { tray_corners: adjust.tray_corners, tray_pad: adjust.tray_pad, ..Default::default() };
         let adjust = if style.dock() { &own } else { adjust };
         let inset = ((thick - adjust.height.unwrap_or(thick - 6.0)) / 2.0).clamp(1.0, thick * 0.2);
@@ -426,13 +457,12 @@ pub fn plan(style: Style, adjust: &Adjust, around: &Around, room: &Room) -> Plan
             && let Some(p) = pieces[TRAY].as_mut()
         {
             let mut a = split(*p, up).0;
-            let inset = ((thick - clock.height) / 2.0).clamp(1.0, thick * 0.3);
-            let c = [edge[0] + inset, edge[1] - inset].map(|v| v + clock.lift * room.side.inward());
+            let c = if room.side.inward() < 0.0 { [edge[1] - clock.foot - clock.height, edge[1] - clock.foot] } else { [edge[0] + clock.foot, edge[0] + clock.foot + clock.height] };
             hollow = !clock.glass;
             if let Some(g) = adjust.tray_pad {
                 a[0] += PAD - g;
             }
-            round = Some(adjust.tray_corners.or(adjust.corners).unwrap_or(19.0).min((c[1] - c[0]) / 2.0));
+            round = Some(adjust.tray_corners.or(adjust.corners).unwrap_or(clock.round).min((c[1] - c[0]) / 2.0));
             *p = whole(a, c, up);
         }
         if pieces.iter().all(Option::is_none) {
@@ -563,7 +593,7 @@ mod test {
     #[test]
     fn the_corner_goes_where_it_is_told_with_what_is_on_it() {
         let own = Adjust { tray_gap: Some(105.0), tray_scale: Some(0.8), tray_lift: Some(4.0), ..Default::default() };
-        let c = corner(Style::DockGlass, &own, 48.0, 34.0);
+        let c = corner(Style::DockGlass, &own, 48.0, 34.0, None);
         assert_eq!((c.scale, c.along, c.lift), (0.8, 100.0, 4.0));
         // the bar is there and the reading of it already has it moved
         let mut r = room();
@@ -576,22 +606,58 @@ mod test {
         for lift in [-16.0, 16.0] {
             for h in [28.0, 46.0] {
                 let own = Adjust { tray_lift: Some(lift), tray_height: Some(h), ..Default::default() };
-                let c = corner(Style::DockGlass, &own, 48.0, 34.0);
+                let c = corner(Style::DockGlass, &own, 48.0, 34.0, None);
                 assert!(c.lift.abs() <= 7.0 && (48.0 + h) / 2.0 - c.lift <= 47.5, "{lift} {h} {c:?}");
             }
         }
         // a bar that fills the monitor has no piece there, and the corner goes all the way that was asked
-        assert_eq!(corner(Style::Frosted, &Adjust { tray_gap: Some(40.0), ..Default::default() }, 48.0, 34.0).along, 40.0);
-        assert_eq!(corner(Style::Frosted, &Adjust::default(), 48.0, 34.0).along, 0.0);
+        assert_eq!(corner(Style::Frosted, &Adjust { tray_gap: Some(40.0), ..Default::default() }, 48.0, 34.0, None).along, 40.0);
+        assert_eq!(corner(Style::Frosted, &Adjust::default(), 48.0, 34.0, None).along, 0.0);
     }
 
     #[test]
     fn the_corner_is_as_big_as_the_bar_lets_it_be() {
         let big = Adjust { tray_scale: Some(2.0), ..Default::default() };
         // two lines fill the bar long before one does
-        assert_eq!(corner(Style::DockGlass, &big, 48.0, 22.0).scale, 2.0);
-        let c = corner(Style::DockGlass, &big, 48.0, 34.0);
+        assert_eq!(corner(Style::DockGlass, &big, 48.0, 22.0, None).scale, 2.0);
+        let c = corner(Style::DockGlass, &big, 48.0, 34.0, None);
         assert!(c.scale * 34.0 <= 48.01 && c.scale > 1.4 && c.lift == 0.0 && c.height <= 46.0, "{c:?}");
+    }
+
+    #[test]
+    fn the_glass_of_the_corner_may_be_as_tall_as_the_dock() {
+        let mut r = room();
+        for dock in [[10.0, 82.0], [18.0, 82.0], [-20.0, 78.0]] {
+            r.dock = Some([1100.0, dock[0], 1650.0, dock[1]]);
+            let stands = r.stands();
+            assert_eq!(stands, Some([88.0 - dock[1], dock[1] - dock[0]]));
+            let at = |h: f32| {
+                let own = Adjust { tray_height: Some(h), ..Default::default() };
+                (plan(Style::DockGlass, &own, &DARK, &r).pieces[TRAY].unwrap(), corner(Style::DockGlass, &own, 48.0, 22.0, stands))
+            };
+            // all the way it is in line with it, above and below, and one line of things is nearly in its middle
+            let (p, c) = at(AS_THE_DOCK);
+            assert_eq!([p[1], p[3]], dock);
+            assert!(c.lift > 8.0 && c.lift <= 15.0, "{c:?}");
+            // two lines stay inside the bar
+            let two = corner(Style::DockGlass, &Adjust { tray_height: Some(AS_THE_DOCK), ..Default::default() }, 48.0, 34.0, stands);
+            assert_eq!(two.lift, 7.0);
+            assert!(24.0 + two.lift - 17.0 >= two.foot + 2.0, "{two:?}");
+            // on the way there it never jumps, nor leaves the monitor
+            let mut was = at(20.0);
+            for h in 21..=(dock[1] - dock[0]) as i32 {
+                let now = at(h as f32);
+                assert!((now.0[1] - was.0[1]).abs() <= 1.6 && (now.0[3] - was.0[3]).abs() <= 1.6 && (now.1.lift - was.1.lift).abs() <= 1.6 && now.0[3] <= 87.0, "{h} {now:?}");
+                was = now;
+            }
+        }
+        // over a dock that is far from the edge nothing is left hanging out of the glass
+        for (deep, gap) in [(34.0, 20.0), (34.0, 60.0), (22.0, 60.0)] {
+            let c = corner(Style::DockGlass, &Adjust { tray_height: Some(AS_THE_DOCK), ..Default::default() }, 48.0, deep, Some([gap, 60.0]));
+            assert!(24.0 + c.lift - deep / 2.0 >= c.foot && c.height == 60.0 && c.foot >= 1.0, "{c:?}");
+        }
+        // where there is no dock beside it, the bar is still the limit
+        assert_eq!(corner(Style::IslandsGlass, &Adjust { tray_height: Some(AS_THE_DOCK), ..Default::default() }, 48.0, 22.0, None).height, 46.0);
     }
 
     #[test]
@@ -608,7 +674,7 @@ mod test {
         assert_eq!(of(Adjust { tray_opacity: Some(0.9), ..Default::default() }, &r).tint[3], 0.0);
         // room past the last thing: what is on it moves in, and the glass still ends where it did
         let tail = Adjust { tray_tail: Some(20.0), ..Default::default() };
-        let c = corner(Style::DockGlass, &tail, 48.0, 34.0);
+        let c = corner(Style::DockGlass, &tail, 48.0, 34.0, None);
         assert_eq!((c.along, c.gap), (20.0, 5.0));
         let end = plan(Style::DockGlass, &Adjust::default(), &DARK, &r).pieces[TRAY].unwrap()[2];
         r.shift = c.along;

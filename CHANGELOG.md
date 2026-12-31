@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.2 (31/12/2026)
+
+**Mudou**
+- A doca não some mais por causa de nuvem, fundo desfocado ou grão de vídeo embaixo dela. Só sai da frente de texto, ícone, caixa, botão ou
+  imagem com detalhe.
+
 ## 1.0.1 (31/12/2026)
 
 **Mudou**

@@ -62,8 +62,10 @@ float4 ps_down(float4 at : SV_Position) : SV_Target {
     s += (t0.SampleLevel(smp, uv + px, 0) + t0.SampleLevel(smp, uv - px, 0) + t0.SampleLevel(smp, uv + float2(px.x, -px.y), 0) + t0.SampleLevel(smp, uv + float2(-px.x, px.y), 0)) * 0.125;
     return s;
 }
-// One square of the strip, `to.x` pixels wide. Red: it has edges both ways, as text has. Green: an edge goes through it, even a faint one:
-// the mean along each column and each row, that noise does not reach. `to.y`: exposure of linear light, 0 when it is sRGB.
+// One square of the strip, `to.x` pixels wide. Red: it has strokes both ways, as text has, that are still there with the grain of a
+// video smoothed away. Green: an edge goes through it, even a faint one: the mean along each column and each row, that noise does not
+// reach. The side of a box is one step with nothing around it, and that of a cloud is a slope, so what the rest of the square also
+// climbs is taken from the step. `to.y`: exposure of linear light, 0 when it is sRGB.
 float3 plain(int2 p) {
     float3 k = t0.Load(int3(p, 0)).rgb;
     if (to.y > 0.0) {
@@ -72,11 +74,26 @@ float3 plain(int2 p) {
     }
     return k;
 }
+float3 smooth(int2 p, int2 last) {
+    return (plain(min(p, last)) + plain(min(p + int2(1, 0), last)) + plain(min(p + int2(0, 1), last)) + plain(min(p + 1, last))) * 0.25;
+}
+// How much the highest step stands out of the others that are not beside it.
+float stands(float3 line_[48], int n) {
+    int best = 0, far = 0;
+    float most = 0.0, rest = 0.0;
+    [loop] for (int i = 0; i < n; i++) {
+        float v = top(abs(line_[i])) / n;
+        if (v > most) { most = v; best = i; }
+    }
+    [loop] for (int j = 0; j < n; j++)
+        if (abs(j - best) > max(n / 6, 2)) { rest += top(abs(line_[j])) / n; far++; }
+    return most - 4.0 * rest / max(far, 1);
+}
 float4 ps_busy(float4 at : SV_Position) : SV_Target {
     int w, h, n = (int)to.x;
     t0.GetDimensions(w, h);
     int2 from = (int2)at.xy * n, last = int2(w, h) - 1;
-    float across = 0.0, down = 0.0, wall = 0.0;
+    float across = 0.0, down = 0.0;
     float3 column[48], row[48];
     [loop] for (int i = 0; i < 48; i++) column[i] = row[i] = 0.0;
     n = min(n, 48);
@@ -85,13 +102,13 @@ float4 ps_busy(float4 at : SV_Position) : SV_Target {
             int2 p = from + int2(x, y);
             float3 k = plain(p);
             float3 r = plain(min(p + int2(1, 0), last)) - k, u = plain(min(p + int2(0, 1), last)) - k;
-            across += top(abs(r)) > 0.055;
-            down += top(abs(u)) > 0.055;
+            float3 s = smooth(p, last);
+            across += top(abs(smooth(p + int2(2, 0), last) - s)) > 0.085;
+            down += top(abs(smooth(p + int2(0, 2), last) - s)) > 0.085;
             column[x] += r;
             row[y] += u;
         }
-    [loop] for (int j = 0; j < n; j++) wall = max(wall, max(top(abs(column[j])), top(abs(row[j]))) / n);
-    return float4(min(across, down) >= 0.03 * n * n, wall > 0.014, 0.0, 1.0);
+    return float4(min(across, down) >= 0.03 * n * n, max(stands(column, n), stands(row, n)) > 0.0196, 0.0, 1.0);
 }
 // B-spline read of one level, so blurred areas never show texels.
 float4 cubic(float2 uv, float level) {

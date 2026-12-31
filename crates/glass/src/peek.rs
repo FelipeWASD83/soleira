@@ -1,6 +1,6 @@
 //! Is there something to read or to click in a place of the screen? The card looks at the picture and says of each little square
 //! whether it has edges both ways, as text, icons and pictures have, and whether an edge goes through it. From that come the shapes:
-//! a box, a button or a card is something, even an empty one, and an empty floor, a soft blend and a line that only divides are not.
+//! a box, a button or a card is something, even an empty one, and an empty floor, a soft blend, clouds and a line that only divides are not.
 //! The picture stays in the card.
 use crate::eye::Eye;
 use crate::gpu::{Gpu, Tex};
@@ -189,6 +189,16 @@ mod test {
         // a word of 60 by 12: strokes and the room between them
         let word = |x: usize, y: usize| if (100..160).contains(&x) && (40..52).contains(&y) && (x % 7 < 2 || y % 6 == 0 && x % 7 < 5) { 220 } else { 30 };
         assert!(seen(&word, all) && !seen(&word, RECT { left: 240, ..all }));
+        // clouds, dark and light, with the grain of a video: they climb over many pixels, and nothing in them is written
+        for gain in [1.0, 2.5] {
+            let cloud = |x: usize, y: usize| {
+                let (u, v) = (x as f32, y as f32);
+                let edge = 48.0 + 22.0 * (u / 37.0).sin() + 9.0 * (u / 13.0 + 1.0).sin() - v;
+                let grain = ((x * 7919 + y * 104729 + x * y * 31) % 7) as f32 - 3.0;
+                (gain * (28.0 + 36.0 / (1.0 + (edge / 3.0).exp())) + grain) as u8
+            };
+            assert!(!seen(&cloud, all));
+        }
         // an empty box, a little lighter than the floor: its side under us, or all of it around
         let empty = |x: usize, y: usize| if (60..420).contains(&x) && (14..80).contains(&y) { 40 } else { 30 };
         assert!(seen(&empty, all) && seen(&empty, RECT { left: 200, top: 36, right: 280, bottom: 60 }));

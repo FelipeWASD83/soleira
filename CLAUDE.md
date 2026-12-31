@@ -138,6 +138,9 @@ com a placa livre. Resultados e números em `docs/pesquisa-barra-de-tarefas.md`:
 - **Janela se mexe sem estar na frente** (aberta por outro programa, sem foco): ouvir só a da frente deixava a barra com o visual errado
   até outra coisa acontecer. `ears.rs` ouve a thread de cada janela com botão na barra (`follow_only`), nunca o sistema inteiro: o mouse
   também é uma janela. A bateria `scene` não via isso, porque as janelas dela ganham o foco; quem prova é a `unseen`.
+- **A doca só sai de cima de texto ou coisa com detalhe** (dono, 31/12/2026: nuvem embaixo a fazia sumir). Em `ps_busy`, contorno é um degrau
+  seco: o que o resto do quadrado também sobe é descontado, e traço de texto se conta com o grão alisado. Baixar um desses limites traz as nuvens de volta;
+  o teste de unidade do `peek.rs` tem nuvens com grão. Fundo dele que errar entra em `build/under` (fora do git), nunca no repositório.
 - **Atalho do Windows com a tecla Win esconde a descida da outra tecla** do Raw Input (Win+E): só a subida chega. Por isso `win_key.rs`
   guarda quais estão apertadas. Teste que aperta e solta no mesmo milissegundo prova bobagem: segurar 60 ms.
 - Nem toda placa aceita quadros para o compositor (a Intel de mentira do Sandbox recusa): `Gpu::quiet` experimenta uma por uma.

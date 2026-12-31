@@ -1,14 +1,12 @@
 //! The Windows key, pressed alone, for the menu of ours. Nothing is put in the way of the keyboard: Windows only tells this thread
 //! what was pressed, and of all the keys the only question is whether it was that one. While it is still down, a key that does not
 //! exist is pressed too, and so for Windows it was not alone and its own menu stays closed. If that did not get through, as over a
-//! program of an administrator, the menu of Windows opens and ours does not.
+//! program of an administrator, the menu of Windows opens and ours does not. It is the same over a game or a film in full screen.
 use crate::ears::{Event, Mouth};
-use soleira_shell::bars;
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::*;
-use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -62,13 +60,6 @@ thread_local! {
     static STATE: RefCell<(State, Option<Mouth>)> = RefCell::new((State::default(), None));
 }
 
-/// A game or a film has the screen: the key is of Windows there.
-fn busy() -> bool {
-    unsafe {
-        let mut m = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-        GetMonitorInfoW(MonitorFromWindow(GetForegroundWindow(), MONITOR_DEFAULTTOPRIMARY), &mut m).as_bool() && bars::film(&m.rcMonitor)
-    }
-}
 /// Some other key is down now, even one that nobody told about.
 fn others() -> bool {
     (VK_BACK.0..0xFF).filter(|k| ![VK_LWIN.0, VK_RWIN.0, NOBODY].contains(k)).any(|k| unsafe { GetAsyncKeyState(k as i32) } < 0)
@@ -87,7 +78,7 @@ extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
             let k = unsafe { r.data.keyboard };
             let up = k.Flags as u32 & RI_KEY_BREAK != 0;
             let win = k.VKey == VK_LWIN.0 || k.VKey == VK_RWIN.0;
-            let on = win && !up && ON.load(Ordering::Relaxed) && !busy();
+            let on = win && !up && ON.load(Ordering::Relaxed);
             STATE.with_borrow_mut(|(s, mouth)| {
                 if s.key(k.VKey, up, on, mask)
                     && !others()

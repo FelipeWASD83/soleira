@@ -1,4 +1,4 @@
-# One window of a kind, for some seconds: full, max, loose, secret (over the whole screen, captures not allowed), fifty, drag (a
+# One window of a kind, for some seconds: full, game (the whole screen too, but not above everything), max, loose, secret (over the whole screen, captures not allowed), fifty, drag (a
 # button at 300, 300 that gives a file to whoever takes it), text (maximized, with words at the bottom from second 6 to second 14).
 param($kind, [double]$seconds)
 Add-Type -A System.Windows.Forms, System.Drawing
@@ -10,7 +10,7 @@ $end = (Get-Date).AddSeconds($seconds); $all = @()
 $n = if ($kind -eq 'fifty') { 50 } else { 1 }
 1..$n | ForEach-Object {
     $f = New-Object Windows.Forms.Form; $f.Text = "window $_"; $f.BackColor = [Drawing.Color]::FromArgb(210, 60, 60)
-    if ($kind -eq 'full' -or $kind -eq 'secret') { $f.FormBorderStyle = 'None'; $f.StartPosition = 'Manual'; $f.Bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds }
+    if ($kind -in 'full', 'game', 'secret') { $f.FormBorderStyle = 'None'; $f.StartPosition = 'Manual'; $f.Bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds }
     if ($kind -eq 'secret') { $f.Height -= 1 }
     if ($kind -in 'max', 'text') { $f.WindowState = 'Maximized' }
     if ($kind -eq 'loose') { $f.StartPosition = 'Manual'; $f.Bounds = New-Object Drawing.Rectangle 400, 150, 900, 500 }
@@ -20,7 +20,7 @@ $n = if ($kind -eq 'fifty') { 50 } else { 1 }
     }
     # the first window of a hidden console is born hidden
     $f.Show(); if ($kind -in 'drag', 'loose', 'max', 'text') { $f.Hide(); $f.Show() }; if ($kind -eq 'drag') { $f.TopMost = $true }
-    if ($kind -eq 'secret') { [void][N.W]::SetWindowDisplayAffinity($f.Handle, 1); $f.SendToBack() } elseif ($kind -eq 'full') { $f.TopMost = $true; $f.Activate() }
+    if ($kind -eq 'secret') { [void][N.W]::SetWindowDisplayAffinity($f.Handle, 1); $f.SendToBack() } elseif ($kind -eq 'full') { $f.TopMost = $true; $f.Activate() } elseif ($kind -eq 'game') { $f.Activate() }
     $all += $f; [Windows.Forms.Application]::DoEvents()
 }
 if ($kind -eq 'text') { $l = New-Object Windows.Forms.Label; $l.Dock = 'Bottom'; $l.Height = 70; $l.Font = New-Object Drawing.Font 'Segoe UI', 11; $l.Text = 'What somebody is reading at the bottom of the window ' * 9; $l.Visible = $false; $all[0].Controls.Add($l); $born = Get-Date }

@@ -46,7 +46,7 @@ com a placa livre. Resultados e números em `docs/pesquisa-barra-de-tarefas.md`:
   O Menu Iniciar também é **outro processo** (`Soleira.exe --menu <pid>`, `menu/`), que espera escondido e abre em ~20 ms: `mod.rs` é a
   janela e a conversa (achado pela classe `Soleira.Menu`), `view.rs` o desenho, `find.rs` a busca e as páginas de Configurações, `book.rs`
   lê programas, fixados e ícones numa thread e guarda `~/.soleira/start.json`; `shell/src/programs.rs` pergunta ao Windows. `win_key.rs` é
-  a tecla Windows sozinha, por Raw Input, **sem gancho de teclado**. `room.rs` é a doca sem espaço reservado, `under.rs` olha se ela tampa
+  a tecla Windows sozinha, por Raw Input, **sem gancho de teclado**; vale também em tela cheia (pedido dele, bateria `start-full`). `room.rs` é a doca sem espaço reservado, `under.rs` olha se ela tampa
   algo (a régua é o `peek.rs` do `glass`: texto, ou forma que não chega à borda da tela; mexeu nela, `tools/under-pages.py`), e quem esconde e traz de volta pela borda é o `tuck` do `desk.rs`. Opções: `start.own`, `start.key`, `dock.onlyCovering`.
   A janela é **outro processo** (`Soleira.exe --window`), para a memória dela não ficar na barra: `window/mod.rs` é o laço,
   `view.rs` as telas, `ui.rs` os controles (modo imediato), `canvas.rs` o Direct2D, `sample.rs` as amostras com o vidro de verdade.

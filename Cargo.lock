@@ -925,7 +925,7 @@ checksum = "b6aa7f1a21ff270100763253ce249fb77ec7838eb9cf1607f9ce5c900478484e"
 
 [[package]]
 name = "soleira"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "embed-resource",
  "image",
@@ -942,7 +942,7 @@ dependencies = [
 
 [[package]]
 name = "soleira-glass"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "bytemuck",
  "windows",
@@ -951,7 +951,7 @@ dependencies = [
 
 [[package]]
 name = "soleira-proof"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "bytemuck",
  "image",
@@ -963,7 +963,7 @@ dependencies = [
 
 [[package]]
 name = "soleira-shell"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "windows",
  "windows-core",

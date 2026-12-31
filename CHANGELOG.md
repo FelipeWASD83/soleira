@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.2 (31/12/2026)
+
+- **Com um jogo ou um filme em tela cheia, a tecla Windows abre o Menu Iniciar da Soleira**, e não mais o do Windows. Ao fechar, o teclado volta para
+  o que estava na tela.
+
 ## 1.2.1 (31/12/2026)
 
 - **O vidro do canto do relógio pode ter a altura da doca**, alinhado com ela em cima e embaixo. No fim do controle de altura ele acompanha a

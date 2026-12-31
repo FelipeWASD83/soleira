@@ -50,6 +50,7 @@ impl Lang {
             Some("paw") => ("Patinha", "Paw"),
             Some("dots") => ("Bolinhas", "Dots"),
             Some("folder") => ("Pasta azul", "Blue folder"),
+            Some("glass") => ("Pasta de vidro", "Glass folder"),
             Some("drawers") => ("Gaveteiro", "Drawers"),
             Some("box") => ("Caixa", "Box"),
             Some("books") => ("Livros", "Books"),

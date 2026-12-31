@@ -95,14 +95,14 @@ pub fn drawn(more: bool, accent: [f32; 3]) -> Icon {
     Icon { side: N, bits, color: base }
 }
 
-/// How one thing of Windows looks with what was picked for it.
+/// How one thing of Windows looks with what was picked for it. The folder of glass is of glass already.
 pub fn thing(k: Kind, name: Option<&str>, accent: [f32; 3], full: bool, glass: bool) -> Option<Icon> {
     let (key, theirs): (_, fn() -> Option<Icon>) = match k {
         Kind::Start => (":start", || None),
         Kind::Files => (EXPLORER, || icon::of(EXPLORER, None, None)),
         Kind::Trash => (":trash", || icon::of_path(TRASH)),
     };
-    name.and_then(|n| art::draw(k, n, full)).or_else(theirs).or_else(|| (k == Kind::Start).then(|| drawn(false, accent))).map(|i| dressed(i, key, None, glass))
+    name.and_then(|n| art::draw(k, n, full)).or_else(theirs).or_else(|| (k == Kind::Start).then(|| drawn(false, accent))).map(|i| dressed(i, key, None, glass && name != Some("glass")))
 }
 
 /// All that one thing may look like, the one of Windows first, drawn in one size.

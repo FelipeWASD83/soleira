@@ -6,6 +6,9 @@
   continua fosco, e dá para desligar em "Programa".
 - **Canto do relógio com tamanho e vidro próprios**: tamanho até 200% (o que couber na barra), espaço entre as partes, altura, cantos, folga
   dos dois lados, transparência, força do vidro, desfoque, luz da borda e cor, sem mexer no resto da barra. Um botão põe tudo como veio.
+- O ícone de vidro do Brave não leva mais placa.
+- **Ícone novo para o Explorador de Arquivos**, "Pasta de vidro": uma pasta de vidro âmbar com as folhas aparecendo por trás. Em "Ícones da
+  doca", ou com `--icon files=glass`.
 
 **Corrigido**
 - A janelinha dos ícones ocultos abria com um pedaço para fora da tela quando a seta ficava perto da ponta.

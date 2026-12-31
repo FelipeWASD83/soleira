@@ -52,7 +52,7 @@ pub fn run(folder: &str) {
         (v.around.solid, v.around.accent) = (false, [0.0, 0.47, 0.83]);
         v.place(here.clone());
         v.hang(vec![Some(hills(1040, 440)), Some(hills(248, 440))]);
-        let programs = [("folder", Kind::Files), ("books", Kind::Files), ("planet", Kind::Start), ("rocket", Kind::Start), ("drawers", Kind::Files), ("star", Kind::Start)];
+        let programs = [("glass", Kind::Files), ("books", Kind::Files), ("planet", Kind::Start), ("rocket", Kind::Start), ("drawers", Kind::Files), ("star", Kind::Start)];
         let as_they_are = programs.iter().filter_map(|(n, k)| census::thing(*k, Some(n), v.around.accent, false, false)).collect();
         v.fill(Row { plain: (Some(census::drawn(false, v.around.accent)), as_they_are), start: census::thing(Kind::Start, None, v.around.accent, false, true), programs: programs.iter().filter_map(|(n, k)| census::thing(*k, Some(n), v.around.accent, false, true)).collect(), trash: census::thing(Kind::Trash, Some("can"), v.around.accent, false, true), clock: "14:32".into() });
         let shot = |v: &mut View, name: &str, size: [f32; 2], k: f32| {

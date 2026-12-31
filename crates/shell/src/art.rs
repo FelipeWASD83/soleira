@@ -26,7 +26,7 @@ impl Kind {
     pub fn drawings(self) -> &'static [&'static str] {
         match self {
             Kind::Start => &["house", "rocket", "planet", "compass", "star", "heart", "paw", "dots"],
-            Kind::Files => &["folder", "drawers", "box", "books"],
+            Kind::Files => &["glass", "folder", "drawers", "box", "books"],
             Kind::Trash => &["can", "campfire", "hole"],
         }
     }
@@ -176,6 +176,83 @@ impl Paper {
         }
         self
     }
+    /// A soft shadow of a shape, only where something is painted already and inside of `on`.
+    fn shade(&mut self, on: impl Fn(f32, f32) -> f32, f: impl Fn(f32, f32) -> f32, soft: f32, color: u32, much: f32) -> &mut Paper {
+        let c = rgb(color);
+        for i in 0..N * N {
+            let (x, y) = ((i % N) as f32 + 0.5, (i / N) as f32 + 0.5);
+            let t = (0.5 - f(x, y) / soft).clamp(0.0, 1.0);
+            let p = &mut self.0[i];
+            let a = t * t * (3.0 - 2.0 * t) * much * (0.5 - on(x, y)).clamp(0.0, 1.0);
+            for k in 0..3 {
+                p[k] = c[k] * a * p[3] + p[k] * (1.0 - a);
+            }
+        }
+        self
+    }
+    /// A pane of frosted glass: what is behind it blurs, more the lower it is, and gives its light to the color of the glass, that goes
+    /// through three colors from `top` to `foot`. The light comes from above and the left, runs along the edge and gathers at the foot.
+    fn pane(&mut self, f: impl Fn(f32, f32) -> f32, colors: [u32; 3], top: f32, foot: f32) -> &mut Paper {
+        let blurred = |from: &[[f32; 4]], r: isize| {
+            let mut now = from.to_vec();
+            // three boxes, one after the other, are close enough to a lens out of focus
+            for turn in 0..6 {
+                let step = if turn % 2 == 0 { 1 } else { N as isize };
+                let was = now.clone();
+                for (i, to) in now.iter_mut().enumerate() {
+                    let at = if step == 1 { i % N } else { i / N } as isize;
+                    let mut sum = [0.0f32; 4];
+                    for o in -r..=r {
+                        let q = was[(i as isize + ((at + o).clamp(0, N as isize - 1) - at) * step) as usize];
+                        (0..4).for_each(|k| sum[k] += q[k]);
+                    }
+                    *to = sum.map(|v| v / (2 * r + 1) as f32);
+                }
+            }
+            now
+        };
+        let (near, far) = (blurred(&self.0, 3), blurred(&self.0, 9));
+        let colors = colors.map(rgb);
+        let middle = N as f32 / 2.0;
+        for i in 0..N * N {
+            let (x, y) = ((i % N) as f32 + 0.5, (i / N) as f32 + 0.5);
+            let d = f(x, y);
+            let a = (0.5 - d).clamp(0.0, 1.0);
+            if a <= 0.0 {
+                continue;
+            }
+            let t = ((y - top) / (foot - top)).clamp(0.0, 1.0);
+            let deep = (t * 2.2).min(1.0);
+            let b: [f32; 4] = std::array::from_fn(|k| near[i][k] + (far[i][k] - near[i][k]) * deep);
+            let tint: C = if t < 0.5 { std::array::from_fn(|k| colors[0][k] + (colors[1][k] - colors[0][k]) * t * 2.0) } else { std::array::from_fn(|k| colors[1][k] + (colors[2][k] - colors[1][k]) * (t * 2.0 - 1.0)) };
+            // a plain mix of far colors is mud: only the light of what is behind goes through, and only where there is more of it
+            let light = ((b[0] * 0.30 + b[1] * 0.59 + b[2] * 0.11 - 0.62) / 0.36).clamp(0.0, 1.0) * (1.0 - 0.55 * t);
+            let mut c: C = tint.map(|v| v + (1.0 - v) * 0.44 * light);
+            // the way out of the shape, and how much of it looks at the light
+            let n = [f(x + 1.0, y) - f(x - 1.0, y), f(x, y + 1.0) - f(x, y - 1.0)].map(|v| v / 2.0);
+            let toward = -(n[0] * 0.45 + n[1] * 0.89);
+            let inner = (1.0 + d / 26.0).clamp(0.0, 1.0);
+            let shade = inner * inner * 0.20 * (0.35 - 0.65 * toward).clamp(0.0, 1.0);
+            c = [c[0] * (1.0 - shade * 0.5), c[1] * (1.0 - shade), c[2] * (1.0 - shade * 1.2)];
+            // what the glass gathers near its foot, as a drop does
+            let pool = (1.0 - ((x - middle) / 104.0).powi(2) - ((y - foot + 13.0) / 25.0).powi(2)).max(0.0).powf(1.4) * 0.50;
+            c = [c[0] + (1.0 - c[0]) * pool, c[1] + (0.90 - c[1]).max(0.0) * pool, c[2] + (0.50 - c[2]).max(0.0) * pool];
+            // a broad shine that comes down from the top and ends in a curve
+            let end = top + (foot - top) * (0.34 + 0.10 * ((x - middle) / middle).powi(2));
+            let shine = (1.0 - (y - top) / (end - top)).clamp(0.0, 1.0).powf(0.8) * ((-d - 3.0) / 5.0).clamp(0.0, 1.0) * 0.30;
+            // the edge: a thin line, strong where it looks at the light and where the light leaves
+            let thin = (1.0 - (d + 1.9).abs() / 1.7).clamp(0.0, 1.0);
+            let soft = (1.0 + d / 9.0).clamp(0.0, 1.0).powi(2);
+            let l = shine + thin * (0.14 + 0.82 * toward.max(0.0).powf(0.8) + 0.50 * (-toward).max(0.0).powi(2)) + soft * 0.28 * toward.max(0.0);
+            c = c.map(|v| v + (1.0 - v) * l.clamp(0.0, 1.0));
+            let p = &mut self.0[i];
+            for k in 0..3 {
+                p[k] = c[k] * a + p[k] * (1.0 - a);
+            }
+            p[3] = a + p[3] * (1.0 - a);
+        }
+        self
+    }
     /// Light around something that shines.
     fn glow(&mut self, cx: f32, cy: f32, r: f32, color: u32, much: f32) -> &mut Paper {
         let c = rgb(color);
@@ -293,6 +370,30 @@ pub fn draw(kind: Kind, name: &str, full: bool) -> Option<Icon> {
                     p.put(ball(56.0 + 72.0 * i as f32, 56.0 + 72.0 * j as f32, 27.0), *c, *c, 15.0);
                 }
             }
+        }
+        "glass" => {
+            // the back, whose tab comes down in a curve
+            let back = |x: f32, y: f32| {
+                let (a, b, k) = (block(22.0, 26.0, 112.0, 130.0, 23.0)(x, y), block(22.0, 50.0, 234.0, 212.0, 27.0)(x, y), 28.0 * ((x - 84.0) / 24.0).clamp(0.02, 1.0));
+                let h = (k - (a - b).abs()).max(0.0) / k;
+                a.min(b) - h * h * k * 0.25
+            };
+            p.put(back, 0xffa62e, 0xe8720a, 9.0);
+            p.shade(back, block(16.0, 74.0, 240.0, 240.0, 20.0), 40.0, 0xa84300, 0.60);
+            // two pages look out of it, each a little turned
+            let blue = |o: f32| turned(block(104.0 - o, 44.0 - o, 212.0 + o, 200.0, 15.0), 6.0);
+            let white = |o: f32| turned(block(46.0 - o, 52.0 - o, 160.0 + o, 200.0, 15.0), -4.0);
+            p.shade(back, blue(3.0), 16.0, 0x8a3400, 0.50);
+            p.put(blue(0.0), 0x74d2ff, 0x1f63f0, 7.0);
+            p.shade(blue(0.0), white(4.0), 20.0, 0x0a2c86, 0.55);
+            p.put(white(0.0), 0xffffff, 0xf1f4fa, 5.0);
+            for (y, to) in [(70.0, 134.0), (84.0, 112.0)] {
+                p.lay(turned(block(64.0, y, to, y + 6.5, 3.2), -4.0), 0xb4c2d8, 0xb4c2d8, 0.0, 1.0);
+            }
+            // and in front a pane of amber glass, through which their light still comes
+            let front = block(12.0, 100.0, 244.0, 232.0, 36.0);
+            p.shade(back, block(16.0, 93.0, 240.0, 232.0, 34.0), 16.0, 0x7a3200, 0.30);
+            p.pane(front, [0xffd24a, 0xffb325, 0xff8a12], 100.0, 232.0);
         }
         "folder" => {
             p.put(both(block(24.0, 44.0, 122.0, 120.0, 16.0), block(24.0, 66.0, 232.0, 200.0, 16.0)), 0x3f86d8, 0x2c67b8, 10.0);

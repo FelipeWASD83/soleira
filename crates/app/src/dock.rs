@@ -43,13 +43,13 @@ impl Sizes {
         let (top, under) = (top + more, under + more);
         Sizes { side, gap: 15.0 * f, pad: 15.0 * f, top, under, height: side + top + under }
     }
-    fn step(&self) -> f32 {
+    pub fn step(&self) -> f32 {
         self.side + self.gap
     }
-    fn line(&self) -> f32 {
+    pub fn line(&self) -> f32 {
         self.gap + 4.0
     }
-    fn width(&self, icons: usize, lines: usize) -> f32 {
+    pub fn width(&self, icons: usize, lines: usize) -> f32 {
         icons as f32 * self.step() + lines as f32 * self.line() - self.gap + 2.0 * self.pad
     }
 }

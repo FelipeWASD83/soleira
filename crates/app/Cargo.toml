@@ -14,8 +14,16 @@ soleira-glass = { workspace = true }
 soleira-shell = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+sha2 = { workspace = true }
+ureq = { workspace = true }
 windows = { workspace = true }
 windows-core = { workspace = true }
+zip = { workspace = true }
+image = { workspace = true, optional = true }
+
+[features]
+# draws the window to a file, out of the screen, to be looked at: never in what is published
+photo = ["dep:image"]
 
 [build-dependencies]
 embed-resource = "3"

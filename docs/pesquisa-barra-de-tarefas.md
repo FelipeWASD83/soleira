@@ -291,3 +291,15 @@ Incerto: a DLL com o TranslucentTB ligado ao mesmo tempo, e em semanas de uso.
 - github.com/TranslucentTB/TranslucentTB, issues #1369, #1391, #1416, #1452, #1453, #1455, #1459 e notas da 2026.4.
 - github.com/ramensoftware/windhawk-mods, issues #5049, #8769, #8878, #9376, #9401.
 - pureinfotech.com/windows-11-26h2-taskbar-move-resize: mover e redimensionar a barra.
+
+## Etapa e, no Sandbox (31/12/2026, versão 0.6.0)
+
+A bateria `app` faz a vida inteira a partir do pacote, com mouse e teclado de verdade: 26 de 26 e nenhuma queda. As baterias
+`falls`, `held` e `life` passaram na mesma versão.
+
+- Janela aberta em 0,2 a 0,3 s. Parada, 0 a 31 ms de processador em 5 s.
+- Memória privada: 19 MB na barra com um estilo sem vidro, 2 MB no vigia e 68 a 81 MB na janela, que é outro processo e devolve
+  tudo ao fechar. Com o vidro aceso, 52 a 54 MB na barra.
+- A `soleira_tap.dll` presa no Explorer não se apaga, mas se move: desinstalar deixa a pasta limpa e reinstalar em seguida veste a
+  barra outra vez, sem reiniciar o Explorer.
+- Não provado: a atualização pelo GitHub (não existe release ainda), leitor de tela (a janela não tem suporte) e a 0.6.0 na tela real.

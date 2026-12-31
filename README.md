@@ -3,14 +3,29 @@
 Estilos prontos para a barra de tarefas do Windows 11: da transparente a uma doca flutuante de vidro líquido, com a bandeja, o
 relógio e os ícones do próprio Windows.
 
-**Em construção.** Já existe o programa, com nove estilos, um por monitor, dois deles docas completas. Faltam a janela de
-ajustes e o instalador. O que foi provado e o que falta está em [docs/pesquisa-barra-de-tarefas.md](docs/pesquisa-barra-de-tarefas.md).
+São nove estilos prontos, um para cada monitor, e quantos seus você quiser guardar. O que foi provado e o que falta está em
+[docs/pesquisa-barra-de-tarefas.md](docs/pesquisa-barra-de-tarefas.md).
+
+## Instalar
+
+Do pacote `Soleira-<versão>-win-x64.zip`: extraia e rode `powershell -ExecutionPolicy Bypass -File install.ps1`. Não pede
+administrador. Para tirar, o mesmo com `-Remove`: a barra volta a ser a do Windows.
+
+Do código: `powershell -ExecutionPolicy Bypass -File tools\install.ps1` (Rust e as Build Tools do Visual Studio).
 
 ## Usar
 
-Abra `Soleira.exe`, com `soleira_tap.dll` na mesma pasta. Ela veste a barra e põe um ícone perto do relógio: é lá que se troca de
-estilo. Para ter a barra do Windows de volta: "Sair" no menu, **Ctrl+Alt+Shift+B**, ou "Devolver a barra do Windows" no Menu
+Abra a Soleira pelo Menu Iniciar. Em cima estão os seus monitores; embaixo, os estilos, desenhados sobre o seu papel de parede.
+Passar o mouse experimenta na barra, clicar aplica, e dá para desfazer por 15 segundos (ou com Ctrl+Z). Ao lado ficam os ajustes,
+a cor, as situações e os atalhos. Mexer num estilo pronto cria uma cópia sua, e o pronto continua como era.
+
+O ícone perto do relógio abre a janela com um clique; com o botão direito, traz os favoritos, pausar e sair. Fechar a janela não
+fecha a Soleira.
+
+Para ter a barra do Windows de volta: "Pausar" ou "Sair" no ícone, **Ctrl+Alt+Shift+B**, ou "Devolver a barra do Windows" no Menu
 Iniciar. Os dois últimos funcionam mesmo com o programa travado.
+
+Um estilo seu vira um arquivo `.soleira` em "Exportar", e entra em outro PC em "Importar". O arquivo é só dado: nada nele roda.
 
 Também dá para mandar pela linha de comando:
 

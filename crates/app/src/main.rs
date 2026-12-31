@@ -1,7 +1,8 @@
 //! Soleira dresses the taskbar of Windows 11.
 //!
-//! With no order it opens, or says where it is when it was already open. Orders:
-//! `--startup` (with Windows), `--resting` (open, with the taskbar of Windows as it is), `--quit`, `--restore` (gives the
+//! With no order it opens, with its window. Orders:
+//! `--startup` (with Windows), `--closed` (without the window), `--resting` (open, with the taskbar of Windows as it is),
+//! `--window` (only the window, a process of its own), `--quit`, `--restore` (gives the
 //! taskbar back now, even if the program is stuck) and
 //! `--style <name> [--monitor <number>|all] [--set color=#102030-#304050,opacity=0.8]`, and
 //! `--when window=frosted,panel=auto,change=off` for what the style becomes with a window against it or a panel open, and
@@ -28,14 +29,20 @@ mod effect;
 mod guard;
 mod hand;
 mod ink;
+mod keys;
+mod mine;
 mod palette;
 mod pane;
+mod preview;
 mod scene;
 mod sheet;
 mod song;
 mod start_menu;
+mod startup;
 mod style;
 mod tray;
+mod update;
+mod window;
 mod words;
 mod works;
 
@@ -88,7 +95,9 @@ fn signal(name: PCWSTR) -> bool {
 }
 
 fn quit() {
-    if !signal(app::QUIT) {
+    // the window is another process, and may be there alone
+    let window = signal(window::QUIT);
+    if !signal(app::QUIT) && !window {
         return;
     }
     let me = std::process::id();
@@ -165,6 +174,7 @@ fn main() {
         Some("--guard") => return guard::run(args.get(1).and_then(|a| a.parse().ok()).unwrap_or(0), args.get(2).is_some_and(|a| a == "1")),
         Some("--restore") => return guard::restore(),
         Some("--quit" | "--sair") => return quit(),
+        Some("--window") => return window::run(&args[1..]),
         Some("--style" | "--monitor" | "--set" | "--when" | "--icon") => return dress(&args),
         _ => {}
     }
@@ -174,8 +184,9 @@ fn main() {
     // the watcher ended a stuck program and wants this one in its place, but Windows may take seconds to let the old one go
     let left = || has("--resting") && one.as_ref().is_ok_and(|m| [WAIT_OBJECT_0, WAIT_ABANDONED].contains(&unsafe { WaitForSingleObject(*m, 20_000) }));
     if taken && !left() {
-        if !has("--startup") && !has("--resting") {
+        if !has("--startup") && !has("--resting") && !has("--closed") {
             signal(app::SHOW);
+            window::open();
         }
         return;
     }
@@ -188,7 +199,11 @@ fn main() {
         Ok(mut a) => {
             start_menu::way_back(lang);
             a.start(chosen);
+            if chosen && !has("--closed") {
+                window::open();
+            }
             a.run();
+            signal(window::QUIT);
             a.finish();
             log("closed");
         }

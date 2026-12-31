@@ -1,7 +1,10 @@
 //! The program: listens, decides, moves what has to move, and sleeps the rest of the time.
 use crate::around;
 use crate::card;
-use crate::config::{Brake, Config, name_of};
+use crate::config::{Brake, Config, Look, name_of};
+use crate::keys;
+use crate::mine::Pick;
+use crate::preview;
 use crate::desk::Desk;
 use crate::dress::{Dress, home};
 use crate::ears::{Ears, Event, pump};
@@ -99,6 +102,8 @@ pub enum Later {
     Scene,
     /// the colors of the wallpaper
     Paper,
+    /// the window that is trying a style may have ended
+    Trying,
 }
 
 fn scene_of(bar: &Bar, m: &Monitor, list: &[bars::Near], panel: Option<HMONITOR>) -> Scene {
@@ -166,6 +171,9 @@ pub struct App {
     read: Instant,
     lull: u64,
     signals: [HANDLE; 4],
+    /// the shortcuts of the styles, in the order of their ids, and the ones that other programs have
+    armed: Vec<(String, keys::Key)>,
+    refused: Vec<String>,
     timer: HANDLE,
     build: String,
 }
@@ -183,7 +191,7 @@ impl App {
             let ears = Ears::new()?;
             let lang = Lang::of(&config.lang);
             let mouth = ears.mouth.clone();
-            let tray = Tray::new(Facts { lang, on: config.on, same: config.same, key: true, dock: false, seats: vec![] }, move |c| mouth.say(Event::Pick(c)));
+            let tray = Tray::new(Facts { lang, on: config.on, same: config.same, key: true, dock: false, seats: vec![], favorites: vec![] }, move |c| mouth.say(Event::Pick(c)));
             let comp = Compositor::new()?;
             Ok(App {
                 lang,
@@ -223,6 +231,8 @@ impl App {
                 signals: [CreateEventW(None, false, false, QUIT)?, CreateEventW(None, false, false, RELOAD)?, CreateEventW(None, false, false, SHOW)?, CreateEventW(None, false, false, guard::NO_KEY)?],
                 timer: CreateWaitableTimerExW(None, None, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS.0)?,
                 build: around::build(),
+                armed: vec![],
+                refused: vec![],
             })
         }
     }
@@ -251,6 +261,7 @@ impl App {
             }
         }
         self.strange = 0;
+        self.arm();
         self.refresh();
         self.tell();
     }
@@ -336,6 +347,7 @@ impl App {
             return self.after(Later::Refresh, 400);
         }
         self.monitors = monitor::all();
+        self.config.adopt(&self.monitors, self.lang);
         self.follow_colors();
         let mut old = std::mem::take(&mut self.dresses);
         let mut fresh = false;
@@ -763,17 +775,101 @@ impl App {
         if !key {
             let _ = unsafe { SetEvent(self.signals[3]) };
         }
-        self.tray.know(Facts { lang: self.lang, on: self.config.on, same: self.config.same, key, dock: self.dresses.iter().any(Dress::docked), seats: seats.into_iter().map(|s| s.1).collect() });
+        self.tray.know(Facts { lang: self.lang, on: self.config.on, same: self.config.same, key, dock: self.dresses.iter().any(Dress::docked), seats: seats.into_iter().map(|s| s.1).collect(), favorites: self.favorites() });
+    }
+    fn favorites(&self) -> Vec<(Pick, String, String, bool)> {
+        let c = &self.config;
+        let now = self.monitors.iter().find(|m| m.main).and_then(|m| c.worn_on(m, &self.monitors));
+        c.favorites.iter().filter_map(|n| {
+            let p: Pick = n.parse().ok()?;
+            Some((p, c.called(p, self.lang), c.keys.get(n).filter(|_| !self.refused.contains(n)).map(|k| keys::name(*k)).unwrap_or_default(), now == Some(p)))
+        }).collect()
+    }
+    /// Asks Windows for the shortcuts of the styles, and says which ones somebody else has.
+    fn arm(&mut self) {
+        let want: Vec<(String, keys::Key)> = self.config.keys.iter().map(|(n, k)| (n.clone(), *k)).collect();
+        if want == self.armed && self.refused.is_empty() {
+            return;
+        }
+        let hwnd = self.ears.hwnd;
+        (0..self.armed.len()).for_each(|i| keys::leave(hwnd, i as i32 + 1));
+        let old = std::mem::take(&mut self.refused);
+        for (i, (name, k)) in want.iter().enumerate() {
+            if !keys::take(hwnd, i as i32 + 1, *k) {
+                log(&format!("somebody has {} of {name}", keys::name(*k)));
+                self.refused.push(name.clone());
+            }
+        }
+        if let Some(n) = self.refused.iter().find(|n| !old.contains(n)) {
+            let k = self.config.keys.get(n).copied().unwrap_or_default();
+            self.tray.tell(self.lang.key_lost(), &format!("{}: {}", keys::name(k), self.lang.key_lost_more()));
+        }
+        self.armed = want;
+        if self.refused != old {
+            preview::refused(&self.refused);
+        }
+    }
+    /// The monitor of the pointer: a style that was called with a shortcut goes there.
+    fn pointed(&self) -> Option<&Monitor> {
+        let mut p = Default::default();
+        let _ = unsafe { GetCursorPos(&mut p) };
+        let (x, y) = (p.x, p.y);
+        self.monitors.iter().find(|m| (m.rect.left..m.rect.right).contains(&x) && (m.rect.top..m.rect.bottom).contains(&y)).or_else(|| self.monitors.iter().find(|m| m.main))
+    }
+    fn pick(&mut self, p: Pick) {
+        if self.monitors.is_empty() {
+            self.monitors = monitor::all();
+        }
+        let on = self.pointed().map(|m| m.id.clone());
+        let here = self.monitors.clone();
+        self.config.wear(p, on.as_deref(), &here);
+        self.config.save();
+        if self.config.on { self.refresh() } else { self.start(true) }
+    }
+    /// The file changed, or the window is trying something.
+    fn reload(&mut self) {
+        let next = preview::read().unwrap_or_else(Config::load);
+        if next.preview {
+            self.after(Later::Trying, 1500);
+        }
+        let old = std::mem::replace(&mut self.config, next);
+        self.lang = Lang::of(&self.config.lang);
+        self.arm();
+        let c = &self.config;
+        if c.on && !old.on && !c.preview {
+            // it may have to ask about another program first
+            return self.start(true);
+        }
+        // the same bars in other numbers, as when a value is being dragged: nothing has to be looked at again
+        let shapes = |c: &Config| c.monitors.iter().map(|(id, l)| (id.clone(), l.style)).collect::<Vec<_>>();
+        if !self.dresses.is_empty() && c.on && old.on && c.same == old.same && c.dock == old.dock && shapes(c) == shapes(&old) {
+            self.change();
+            self.after(Later::Scene, 0);
+            self.follow_sources();
+            return self.tell();
+        }
+        self.refresh();
     }
     /// True to go on.
     fn choose(&mut self, c: Choice) -> bool {
-        let look = |c: &mut Config, id: &str, f: &dyn Fn(&mut crate::config::Look)| {
-            if let Some(l) = c.monitors.get_mut(id) {
-                f(l);
-            }
-        };
+        if self.config.preview {
+            // what is chosen here is chosen, and what was being tried goes away
+            preview::end();
+            self.config = Config::load();
+        }
+        let (here, lang) = (self.monitors.clone(), self.lang);
+        // over a ready style any of these makes a copy, and the ready one stays as it is
+        let look = |c: &mut Config, id: &str, f: &dyn Fn(&mut Look)| c.tweak(&here, lang, |c| if let Some(l) = c.monitors.get_mut(id) { f(l) });
         match c {
             Choice::Quit => return false,
+            Choice::Window => {
+                guard::launch(&["--window"]);
+                return true;
+            }
+            Choice::Pick(p) => {
+                self.pick(p);
+                return true;
+            }
             Choice::On(true) => {
                 self.start(true);
                 return true;
@@ -786,11 +882,13 @@ impl App {
             }
             Choice::On(false) => self.config.on = false,
             Choice::Same(s) => self.config.same = s,
-            Choice::Style(id, s) => look(&mut self.config, &id, &|l| l.style = s),
-            Choice::Color(id, c) => look(&mut self.config, &id, &|l| {
-                l.style = Style::Color;
-                l.change(|a| a.color = (c != OWN).then_some(c));
-            }),
+            Choice::Style(id, s) => self.config.wear(Pick::Ready(s), Some(&id), &here),
+            Choice::Color(id, c) => {
+                if self.config.monitors.get(&id).is_some_and(|l| l.style != Style::Color) || c == OWN {
+                    self.config.wear(Pick::Ready(Style::Color), Some(&id), &here);
+                }
+                look(&mut self.config, &id, &|l| l.change(|a| a.color = (c != OWN).then_some(c)));
+            }
             Choice::Tint(id, on) => look(&mut self.config, &id, &|l| l.change(|a| a.color = on.then_some(Color::Wallpaper))),
             Choice::Music(id, on) => look(&mut self.config, &id, &|l| l.change(|a| a.music = on.then_some(true))),
             Choice::Steady(id, on) => look(&mut self.config, &id, &|l| l.steady = on),
@@ -809,6 +907,19 @@ impl App {
         match e {
             Event::End => return false,
             Event::Pick(c) => return self.choose(c),
+            Event::Key(i) => {
+                let Some((name, _)) = self.armed.get((i - 1).max(0) as usize).cloned() else { return true };
+                let p = if name == keys::NEXT {
+                    let now = self.pointed().and_then(|m| self.config.worn_on(m, &self.monitors));
+                    self.config.next(now)
+                } else {
+                    name.parse().ok()
+                };
+                if let Some(p) = p {
+                    log(&format!("the shortcut of {name}: {p}"));
+                    self.pick(p);
+                }
+            }
             // the bars come after the monitors, and move more than once
             Event::Display | Event::Resume => self.after(Later::Refresh, 250),
             Event::Setting => self.after(Later::Refresh, 60),
@@ -973,6 +1084,11 @@ impl App {
                 Later::Shed => self.leaving.clear(),
                 Later::Scene => self.scene(),
                 Later::Paper => self.ask_paper(),
+                Later::Trying => {
+                    if self.config.preview {
+                        if preview::read().is_none() { self.reload() } else { self.after(Later::Trying, 1500) }
+                    }
+                }
                 Later::Again => {
                     self.cut_again();
                     self.nudge();
@@ -1028,14 +1144,10 @@ impl App {
             match woke {
                 0 => return,
                 1 => {
-                    self.config = Config::load();
-                    self.lang = Lang::of(&self.config.lang);
-                    self.refresh();
+                    self.reload();
                 }
                 2 => {
-                    if self.config.on {
-                        self.tray.tell(self.lang.already(), self.lang.already_more());
-                    } else {
+                    if !self.config.on {
                         self.start(true);
                     }
                 }

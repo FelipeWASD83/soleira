@@ -7,7 +7,7 @@ Get-Process Soleira -ErrorAction SilentlyContinue | Stop-Process -Force; Start-S
 Copy-Item "$out\Soleira.exe", "$out\soleira-proof.exe" $here -Force
 Copy-Item "$out\soleira_tap.dll" $here -Force -ErrorAction SilentlyContinue   # locked while the Explorer has it
 $env:SOLEIRA_LOG = "$out\diary.txt"; Remove-Item $env:SOLEIRA_LOG -ErrorAction SilentlyContinue
-$p = Start-Process "$here\Soleira.exe" -PassThru
+$p = Start-Process "$here\Soleira.exe" "--closed" -PassThru
 Start-Sleep 4
 $theme = @($args | Where-Object { $_ -like 'theme=*' } | ForEach-Object { $_.Substring(6) })[0]
 if ($theme) {

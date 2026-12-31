@@ -18,6 +18,9 @@ impl Lang {
             _ => Lang::En,
         }
     }
+    pub fn t(self, pt: &'static str, en: &'static str) -> &'static str {
+        self.of_two(pt, en)
+    }
     fn of_two(self, pt: &'static str, en: &'static str) -> &'static str {
         if self == Lang::Pt { pt } else { en }
     }
@@ -98,8 +101,11 @@ words! {
     braked_new: "Este Windows é novo para a Soleira e o Explorer caiu logo depois de vestir a barra. Ela voltou ao normal. Para tentar de novo, use o ícone da Soleira.", "This build of Windows is new to Soleira and Explorer fell right after the taskbar was dressed. It is back to normal. To try again, use the Soleira icon.";
     strange: "Não reconheci a barra deste Windows", "I do not recognize this taskbar";
     strange_more: "Deixei a barra original como estava, sem meio estilo aplicado.", "I left the original taskbar as it was, with no half style on it.";
-    already: "A Soleira já está aberta", "Soleira is already open";
-    already_more: "Os estilos ficam no ícone dela, perto do relógio.", "The styles are in its icon, near the clock.";
+    open_window: "Abrir a Soleira", "Open Soleira";
+    pause: "Pausar (volta a barra do Windows)", "Pause (back to the Windows taskbar)";
+    my_style: "Meu estilo", "My style";
+    key_lost: "Um atalho da Soleira não funcionou", "A Soleira shortcut did not work";
+    key_lost_more: "outro programa já usa. Troque na seção Atalhos.", "another program already uses it. Change it in Shortcuts.";
     start: "Iniciar", "Start";
     trash: "Lixeira", "Recycle Bin";
     more: "Mais programas", "More programs";

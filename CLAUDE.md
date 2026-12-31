@@ -9,11 +9,10 @@ inglês; tela em português e inglês; documentação e commits em português.
 
 ## Onde está
 
-Etapas a (provas), b (os sete estilos da barra, um por monitor, com freio e volta) e c (as duas docas, com os ícones do Windows
-trocáveis) feitas e com o aval dele. A d (situações e cor que acompanha), versão 0.5.0, foi fotografada na tela real em 30/12/2026
-e falta o aval dele; o conserto da cor com papel animado veio depois das fotos e só foi visto no Sandbox. Faltam: e (janela, meus estilos, atalhos, instalador), f (Desktop Glow). **Cada etapa só começa com o aval dele.** Falta também refazer o custo com
-`tools/cost.py`, com a placa livre. Resultados e números em `docs/pesquisa-barra-de-tarefas.md`: ler antes de mudar qualquer
-decisão daqui.
+As seis etapas do pedido estão feitas: a a d com o aval dele ou fotografadas, e (janela, meus estilos, atalhos, instalador, 0.6.0) e
+f (Desktop Glow 1.10.0, onde ela vem desmarcada) em 31/12/2026, juntas, por ordem dele. **Falta ele usar no PC de verdade:** a 0.6.0
+só rodou no Sandbox. Nada publicado: push, release e instalar são decisão dele. Falta também refazer o custo com `tools/cost.py`,
+com a placa livre. Resultados e números em `docs/pesquisa-barra-de-tarefas.md`: ler antes de mudar qualquer decisão daqui.
 
 ## Regras que não se quebram
 
@@ -44,10 +43,16 @@ decisão daqui.
   As situações: `scene.rs` diz o que cada estilo vira e quanto esperar antes de acreditar; quem olha as janelas é o `bars.rs`.
   A cor: `palette.rs` tira duas cores de uma imagem (OKLab), `song.rs` ouve a música numa thread, `shell/src/paper.rs` lê o papel
   de parede. Cor que segue alguma coisa muda em 3 s (`SLOW` em `dress.rs`).
+  A janela é **outro processo** (`Soleira.exe --window`), para a memória dela não ficar na barra: `window/mod.rs` é o laço,
+  `view.rs` as telas, `ui.rs` os controles (modo imediato), `canvas.rs` o Direct2D, `sample.rs` as amostras com o vidro de verdade.
+  Os dois conversam por arquivo: `config.json` (o programa relê), `preview.json` (o que o mouse experimenta, com o pid de quem
+  pediu) e `state.json` (atalho recusado). `mine.rs` são os estilos da pessoa e o `.soleira`, `keys.rs` os atalhos e com quem eles
+  batem, `startup.rs` e `update.rs` vieram do Leme.
 - `crates/proof`: as provas. `veil.rs` é o vidro na tela real, `dock.rs` o desenho da doca, `region.rs` corta a barra e devolve,
   `shot.rs` tira foto e filma como outro programa, `wall` põe um fundo conhecido atrás da barra e `same` compara fotos.
 - `tap/`: a DLL. `order.h` é a conversa (repetida em `crates/shell/src/tap.rs`); `test/host.cpp` é o Explorer de mentira.
-- `tools/`: `cargo-idle.ps1` (compila sem pesar), `build-tap.cmd [test]`, `test-tap.sh`, `prove.py`, `cost.py`,
+- `tools/`: `build.ps1` (o pacote, em `dist/`), `install.ps1` (instala e tira; vai no pacote), `publish-release.ps1` (`-BuildOnly` é o que
+  o Desktop Glow usa; sem isso publica, decisão dele), `cargo-idle.ps1` (compila sem pesar), `build-tap.cmd [test]`, `test-tap.sh`, `prove.py`, `cost.py`,
   `sandbox.ps1 -Battery inside|together|open` e `in-sandbox.sh` (um comando no Sandbox já aberto), `tour.py` (os estilos na tela
   real; no fim conta as travadas), `contrast.py` (texto contra fundo; meta 4,5), `sheet.py` e `films.py` (folhas para olhar), `make-icon.py`.
 
@@ -56,6 +61,10 @@ decisão daqui.
 - `tools\cargo-idle.ps1 build --release -p soleira-proof` e `tools\cargo-idle.ps1 test --release -p soleira-glass`.
 - Sem abrir nada na tela: `soleira-proof birth` mede cada passo de criar um vidro em cada monitor, e `overlay` diz se um medidor
   de quadros escreve por cima do desenho.
+- Ordens do programa: sem nada abre a barra e a janela; `--startup` e `--closed` só a barra; `--window` só a janela; `--quit` fecha
+  os dois e devolve a barra; `--restore` devolve **e deixa em repouso** (`on: false`): nunca usar em instalador.
+- Fotos da janela sem abrir nada na tela: compilar com `--features photo` e rodar `Soleira.exe --window <pasta>` com `SOLEIRA_HOME`
+  de mentira. O que se entrega é compilado **sem** `photo`.
 - Fotos em memória, sem abrir nada: `target\release\soleira-proof picture build\photos [fundo.png]`. As `smoke-*` são o tema
   escuro sobre fundo claro.
 - DLL: `tools\build-tap.cmd test`, depois `sh tools/test-tap.sh target/release/soleira-proof.exe`.
@@ -63,7 +72,8 @@ decisão daqui.
   @tools/sandbox/X.ps1` com `falls`, `slow`, `brake`, `life`, `hide`, `card`, `screen` (com `resize-sandbox.ps1` do lado de fora) e
   `look`/`swap` para fotos (os dois pedem os estilos por argumento; sem eles não provam nada). Da doca (`dock.ps1` é a biblioteca delas): `births` (abre 14 vezes), `dock-keys`, `dock-hide`, `dock-look`, `hands` (mouse, menus e
   arrastar), `icons`, `bin`, `leave`, `held` (a janela que morre na mão), `crowd` (40 fixados e 50 janelas; numa tela estreita, `resize-sandbox.ps1 800 922 60`) e `dead`. Das situações e da cor (`stage.ps1` é a biblioteca delas):
-  `scene`, `unseen` (janelas sem foco, e o custo do mouse), `panel`, `color dark|light`, `music`, `alive`, `blank` (o papel animado que vem preto) e, para fotos, `scene-look dark|light`. **Mexeu no programa? Só as baterias do que mudou**, e `falls`, `held` e `life` quando mexer na DLL, no resgate ou no jeito de abrir e fechar. Rodar todas a cada mudança é exagero (dono, 31/12/2026).
+  `app` (a vida inteira, do pacote: copiar o zip para `build/sandbox/open/package.zip` antes; instala, clica na janela, atalho,
+  tira, instala de novo), `scene`, `unseen` (janelas sem foco, e o custo do mouse), `panel`, `color dark|light`, `music`, `alive`, `blank` (o papel animado que vem preto) e, para fotos, `scene-look dark|light`. **Mexeu no programa? Só as baterias do que mudou**, e `falls`, `held` e `life` quando mexer na DLL, no resgate ou no jeito de abrir e fechar. Rodar todas a cada mudança é exagero (dono, 31/12/2026).
 - `SOLEIRA_LOG=arquivo` escreve um diário; `SOLEIRA_HOME=pasta` usa outra configuração.
 - `prove.py`, `tour.py` e `cost.py` usam as cópias em `build\`: copiar depois de compilar.
 
@@ -95,7 +105,9 @@ decisão daqui.
   fica no disco do Sandbox (`soleira.ps1`) e o `in-sandbox.sh` o traz no fim.
 - `RTSSHooksCompatibility` exportado no `.exe` (e no `soleira-proof`) é o que mantém o RivaTuner fora da barra.
 - **A DLL não sai do Explorer do PC até ele reiniciar.** Versão nova dela roda de outra pasta (`tour-dock.py` usa
-  `build\run-<versão>`); o instalador da etapa e precisa contar com isso.
+  `build\run-<versão>`). Arquivo em uso não se apaga, mas se move: `install.ps1` e o `InUse.cs` do Desktop Glow mandam para a
+  pasta temporária.
+- O teclado dele é US-International: Ctrl+Alt+letra ou número escreve caractere (AltGr). Atalho assim é aviso (`Clash::Writes`), não recusa.
 - **A pergunta de acessibilidade feita durante a injeção se perde**, e o laço ficava esperando: `ask_bar` pergunta depois que a
   peça respondeu.
 - Barra que se esconde: ao terminar de se esconder o Explorer tira o nosso recorte, e recortar enquanto ela volta deixa a bandeja

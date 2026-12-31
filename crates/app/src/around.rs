@@ -26,6 +26,10 @@ pub fn look() -> Around {
         song: None,
     }
 }
+/// The theme of the windows of the programs, which may be another than the one of the taskbar.
+pub fn light_windows() -> bool {
+    number(HKEY_CURRENT_USER, w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"), w!("AppsUseLightTheme")) == Some(1)
+}
 /// The person asked for less movement.
 pub fn calm() -> bool {
     let mut on = TRUE;

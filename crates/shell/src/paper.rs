@@ -50,7 +50,11 @@ fn lively(canvas: HWND) -> bool {
 pub fn look(places: &[RECT]) -> (Vec<Vec<Rgb>>, bool) {
     let canvas = canvas();
     let moves = canvas.is_some_and(lively);
-    let mut all = canvas.and_then(|h| print(h, places)).unwrap_or(vec![vec![]; places.len()]);
+    let some = |s: &Sheet, r: [i32; 4]| {
+        let [l, u, e, d] = r;
+        (0..SIDE * SIDE).map(|i| s.at(l + (e - l - 1) * (i % SIDE) / (SIDE - 1), u + (d - u - 1) * (i / SIDE) / (SIDE - 1)).map(|v| v as f32 / 255.0)).collect()
+    };
+    let mut all = canvas.and_then(|h| print(h, places, some)).unwrap_or(vec![vec![]; places.len()]);
     for (points, place) in all.iter_mut().zip(places) {
         // black all over may be a black wallpaper, or one that does not let itself be read. Under one that moves the file that was
         // chosen in Windows is hidden, and has nothing to do with what is seen
@@ -64,7 +68,68 @@ pub fn look(places: &[RECT]) -> (Vec<Vec<Rgb>>, bool) {
     (all, moves)
 }
 
-fn print(h: HWND, places: &[RECT]) -> Option<Vec<Vec<Rgb>>> {
+/// A small picture, blue first and opaque.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Small {
+    pub w: u32,
+    pub h: u32,
+    pub bits: Vec<u8>,
+}
+/// The wallpaper of each place made small, `tall` pixels at most, only in memory. Nothing where it could not be read.
+/// The second is whether it is one that moves. The thread must have COM.
+pub fn pictures(places: &[RECT], tall: u32) -> (Vec<Option<Small>>, bool) {
+    let canvas = canvas();
+    let moves = canvas.is_some_and(lively);
+    let size = |p: &RECT| {
+        let (w, h) = ((p.right - p.left).max(1) as u32, (p.bottom - p.top).max(1) as u32);
+        let k = (tall as f32 / h as f32).min(1.0);
+        (((w as f32 * k) as u32).max(1), ((h as f32 * k) as u32).max(1))
+    };
+    let mean = |s: &Sheet, r: [i32; 4]| {
+        let (w, h) = size(&RECT { left: r[0], top: r[1], right: r[2], bottom: r[3] });
+        let mut bits = Vec::with_capacity((w * h * 4) as usize);
+        for y in 0..h as i32 {
+            for x in 0..w as i32 {
+                // the mean of what falls in each point, 3 by 3 at most
+                let (mut sum, mut n) = ([0u32; 3], 0);
+                let from = |i: i32, a: i32, b: i32, n: u32| a + (i as i64 * (b - a) as i64 / n as i64) as i32;
+                let (x0, x1, y0, y1) = (from(x, r[0], r[2], w), from(x + 1, r[0], r[2], w), from(y, r[1], r[3], h), from(y + 1, r[1], r[3], h));
+                for v in (y0..y1.max(y0 + 1)).step_by(((y1 - y0) / 3).max(1) as usize) {
+                    for u in (x0..x1.max(x0 + 1)).step_by(((x1 - x0) / 3).max(1) as usize) {
+                        let c = s.at(u, v);
+                        (0..3).for_each(|i| sum[i] += c[i] as u32);
+                        n += 1;
+                    }
+                }
+                bits.extend([sum[2] / n, sum[1] / n, sum[0] / n, 255].map(|v| v as u8));
+            }
+        }
+        Some(Small { w, h, bits })
+    };
+    let mut all = canvas.and_then(|h| print(h, places, mean)).unwrap_or(vec![None; places.len()]);
+    for (small, place) in all.iter_mut().zip(places) {
+        if small.as_ref().is_none_or(|s| s.bits.chunks_exact(4).all(|p| p[..3] == [0; 3])) {
+            let (w, h) = size(place);
+            // black all over: under one that moves nobody knows, and any other may be only its file
+            *small = if moves { None } else { chosen_file(place).and_then(|c| c.map_or_else(|c| Some(Small { w, h, bits: [c[2], c[1], c[0], 255].repeat((w * h) as usize) }), |f| cover(&f, w, h).ok())) };
+        }
+    }
+    (all, moves)
+}
+
+/// The picture of the whole desktop, while it is in memory.
+struct Sheet<'a> {
+    bits: &'a [u8],
+    w: usize,
+}
+impl Sheet<'_> {
+    fn at(&self, x: i32, y: i32) -> [u8; 3] {
+        let i = (y as usize * self.w + x as usize) * 4;
+        [self.bits[i + 2], self.bits[i + 1], self.bits[i]]
+    }
+}
+
+fn print<T: Default>(h: HWND, places: &[RECT], take: impl Fn(&Sheet, [i32; 4]) -> T) -> Option<Vec<T>> {
     let r = crate::bars::rect(h)?;
     let (w, t) = (r.right - r.left, r.bottom - r.top);
     unsafe {
@@ -80,17 +145,10 @@ fn print(h: HWND, places: &[RECT]) -> Option<Vec<Vec<Rgb>>> {
             // PW_RENDERFULLCONTENT: what is drawn by the graphics card comes too
             if PrintWindow(h, dc, PRINT_WINDOW_FLAGS(2)).as_bool() {
                 let _ = GdiFlush();
-                let px = std::slice::from_raw_parts(bits as *const u8, w as usize * t as usize * 4);
-                let at = |x: i32, y: i32| {
-                    let i = (y as usize * w as usize + x as usize) * 4;
-                    [px[i + 2], px[i + 1], px[i]].map(|v| v as f32 / 255.0)
-                };
+                let sheet = Sheet { bits: std::slice::from_raw_parts(bits as *const u8, w as usize * t as usize * 4), w: w as usize };
                 let of = |p: &RECT| {
                     let (l, u, e, d) = ((p.left - r.left).max(0), (p.top - r.top).max(0), (p.right - r.left).min(w), (p.bottom - r.top).min(t));
-                    if e <= l || d <= u {
-                        return vec![];
-                    }
-                    (0..SIDE * SIDE).map(|i| at(l + (e - l - 1) * (i % SIDE) / (SIDE - 1), u + (d - u - 1) * (i / SIDE) / (SIDE - 1))).collect()
+                    if e <= l || d <= u { T::default() } else { take(&sheet, [l, u, e, d]) }
                 };
                 out = Some(places.iter().map(of).collect());
             }
@@ -104,6 +162,12 @@ fn print(h: HWND, places: &[RECT]) -> Option<Vec<Vec<Rgb>>> {
 
 /// The file that was chosen in Windows, or its plain color.
 fn chosen(place: &RECT) -> Option<Vec<Rgb>> {
+    match chosen_file(place)? {
+        Ok(f) => decoder(&f).ok().and_then(|d| points(&d).ok()),
+        Err(c) => Some(vec![c.map(|v| v as f32 / 255.0)]),
+    }
+}
+fn chosen_file(place: &RECT) -> Option<std::result::Result<String, [u8; 3]>> {
     unsafe {
         let d: IDesktopWallpaper = CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL).ok()?;
         for i in 0..d.GetMonitorDevicePathCount().ok()? {
@@ -113,13 +177,33 @@ fn chosen(place: &RECT) -> Option<Vec<Rgb>> {
             let file = file.ok().and_then(crate::apps::taken);
             if here.is_ok_and(|r| r == *place) {
                 if let Some(f) = file {
-                    return decoder(&f).ok().and_then(|d| points(&d).ok());
+                    return Some(Ok(f));
                 }
                 let c = d.GetBackgroundColor().ok()?.0;
-                return Some(vec![[c & 255, c >> 8 & 255, c >> 16 & 255].map(|v| v as f32 / 255.0)]);
+                return Some(Err([c, c >> 8, c >> 16].map(|v| v as u8)));
             }
         }
         None
+    }
+}
+/// A file filling a size, as Windows does by itself.
+fn cover(file: &str, w: u32, h: u32) -> Result<Small> {
+    unsafe {
+        let (f, d) = (factory()?, decoder(file)?);
+        let frame = d.GetFrame(0)?;
+        let (mut fw, mut fh) = (0, 0);
+        frame.GetSize(&mut fw, &mut fh)?;
+        let k = (w as f32 / fw.max(1) as f32).max(h as f32 / fh.max(1) as f32);
+        let (sw, sh) = (((fw as f32 * k).ceil() as u32).max(w), ((fh as f32 * k).ceil() as u32).max(h));
+        let small = f.CreateBitmapScaler()?;
+        small.Initialize(&frame, sw, sh, WICBitmapInterpolationModeFant)?;
+        let plain = f.CreateFormatConverter()?;
+        plain.Initialize(&small, &GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom)?;
+        let part = WICRect { X: ((sw - w) / 2) as i32, Y: ((sh - h) / 2) as i32, Width: w as i32, Height: h as i32 };
+        let mut bits = vec![0u8; (w * h * 4) as usize];
+        plain.CopyPixels(&part, w * 4, &mut bits)?;
+        bits.chunks_exact_mut(4).for_each(|p| p[3] = 255);
+        Ok(Small { w, h, bits })
     }
 }
 

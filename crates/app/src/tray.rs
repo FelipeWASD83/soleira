@@ -1,5 +1,6 @@
 //! The icon near the clock and its menu, on a thread of their own: an open menu stops the thread it lives on, and the
 //! glass must go on.
+use crate::mine::Pick;
 use crate::scene::{Scene, When};
 use crate::style::{Color, OWN, Style};
 use crate::words::Lang;
@@ -38,6 +39,8 @@ pub struct Facts {
     /// there is a dock somewhere
     pub dock: bool,
     pub seats: Vec<Seat>,
+    /// name, the keys that call it, and whether it is the one that is on
+    pub favorites: Vec<(Pick, String, String, bool)>,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum Choice {
@@ -51,6 +54,9 @@ pub enum Choice {
     Default(String),
     Same(bool),
     Look(Kind),
+    Pick(Pick),
+    /// the window of the program
+    Window,
     On(bool),
     Quit,
 }
@@ -168,7 +174,8 @@ fn put(hwnd: HWND, how: NOTIFY_ICON_MESSAGE, notice: Option<(String, String)>) {
 unsafe extern "system" fn hear(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     let again = INSIDE.with_borrow(|i| i.as_ref().map_or(0, |i| i.again));
     match msg {
-        CALL if matches!(l.0 as u32, WM_RBUTTONUP | WM_LBUTTONUP) => menu(hwnd),
+        CALL if l.0 as u32 == WM_RBUTTONUP => menu(hwnd),
+        CALL if l.0 as u32 == WM_LBUTTONUP => INSIDE.with_borrow(|i| (i.as_ref().unwrap().say)(Choice::Window)),
         FACTS => put(hwnd, NIM_MODIFY, None),
         TELL => {
             let n = INSIDE.with_borrow(|i| i.as_ref().and_then(|i| i.notice.lock().unwrap().take()));
@@ -196,6 +203,16 @@ fn menu(hwnd: HWND) {
         let line = |m: HMENU| {
             let _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
         };
+        item(root, f.lang.open_window(), false, Choice::Window);
+        let _ = SetMenuDefaultItem(root, 0, 1);
+        line(root);
+        for (p, name, keys, on) in &f.favorites {
+            let keys = if keys.is_empty() { String::new() } else { format!("\t{keys}") };
+            item(root, &format!("{}{keys}", name.replace('&', "&&")), *on, Choice::Pick(*p));
+        }
+        if !f.favorites.is_empty() {
+            line(root);
+        }
         let seats = if f.same { &f.seats[..f.seats.len().min(1)] } else { &f.seats[..] };
         for s in seats.iter().filter(|_| f.on) {
             let Ok(sub) = CreatePopupMenu() else { continue };
@@ -249,7 +266,7 @@ fn menu(hwnd: HWND) {
             }
             line(root);
             let key = if f.key { "\tCtrl+Alt+Shift+B" } else { "" };
-            item(root, &format!("{}{key}", f.lang.give_back()), false, Choice::On(false));
+            item(root, &format!("{}{key}", f.lang.pause()), false, Choice::On(false));
             if !f.key {
                 let _ = AppendMenuW(root, MF_STRING | MF_GRAYED, 0, &HSTRING::from(f.lang.key_taken()));
             }

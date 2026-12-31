@@ -1,5 +1,7 @@
 //! What the person chose, in `~\.soleira\config.json`. Everything in it is data: a value out of the limits is corrected,
 //! a file that cannot be read is put aside, and the program always starts.
+use crate::keys::Key;
+use crate::mine::Mine;
 use crate::scene::{Scene, When};
 use crate::style::{Adjust, Style};
 use serde::{Deserialize, Serialize};
@@ -25,6 +27,22 @@ pub struct Config {
     /// why it turned itself off, until it is turned on again
     #[serde(skip_serializing_if = "Option::is_none")]
     pub brake: Option<Brake>,
+    /// the styles of the person, and the one that is on
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub mine: Vec<Mine>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub worn: Option<u32>,
+    /// names of styles, in the order they go around
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub favorites: Vec<String>,
+    /// by the name of a style, or `next` for the next favorite
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub keys: BTreeMap<String, Key>,
+    /// looks for a new version by itself when the window opens, once a day at most
+    pub updates: bool,
+    /// only being tried by the window: it is never written
+    #[serde(skip)]
+    pub preview: bool,
 }
 /// What all the docks share.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -102,7 +120,7 @@ pub fn style_named(s: &str) -> Option<Style> {
 
 impl Default for Config {
     fn default() -> Config {
-        Config { lang: "auto".into(), on: true, same: false, monitors: BTreeMap::new(), proven: vec![], dock: Docks::default(), brake: None }
+        Config { lang: "auto".into(), on: true, same: false, monitors: BTreeMap::new(), proven: vec![], dock: Docks::default(), brake: None, mine: vec![], worn: None, favorites: vec![], keys: BTreeMap::new(), updates: true, preview: false }
     }
 }
 
@@ -139,25 +157,25 @@ impl Config {
     }
     pub fn read(file: &Path) -> Config {
         let Ok(text) = std::fs::read_to_string(file) else { return Config::default() };
-        match serde_json::from_str::<Config>(text.trim_start_matches('\u{feff}')) {
-            Ok(mut c) => {
-                c.monitors.values_mut().for_each(|l| l.adjust.values_mut().for_each(|a| *a = a.sane()));
-                c.proven.truncate(40);
-                if let Some(p) = &mut c.dock.pins {
-                    let mut seen = std::collections::HashSet::new();
-                    p.retain(|p| !p.id.is_empty() && p.id.len() < 1024 && seen.insert(p.id.clone()));
-                    p.truncate(200);
-                }
-                c
-            }
-            Err(_) => {
-                // kept, so that nothing of the person is lost, and the copy from before takes its place
-                let _ = std::fs::rename(file, file.with_extension("broken.json"));
-                std::fs::read_to_string(file.with_extension("before.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
-            }
+        let mut c = serde_json::from_str::<Config>(text.trim_start_matches('\u{feff}')).unwrap_or_else(|_| {
+            // kept, so that nothing of the person is lost, and the copy from before takes its place
+            let _ = std::fs::rename(file, file.with_extension("broken.json"));
+            std::fs::read_to_string(file.with_extension("before.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+        });
+        c.monitors.values_mut().for_each(|l| l.adjust.values_mut().for_each(|a| *a = a.sane()));
+        c.proven.truncate(40);
+        c.tidy();
+        if let Some(p) = &mut c.dock.pins {
+            let mut seen = std::collections::HashSet::new();
+            p.retain(|p| !p.id.is_empty() && p.id.len() < 1024 && seen.insert(p.id.clone()));
+            p.truncate(200);
         }
+        c
     }
     pub fn save(&self) {
+        if self.preview {
+            return;
+        }
         let _ = std::fs::create_dir_all(Config::folder());
         self.write(&Config::folder().join("config.json"));
     }

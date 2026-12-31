@@ -173,6 +173,10 @@ fn fit(bits: &[u8], from: usize, to: usize) -> Vec<f32> {
     }
     out
 }
+/// An icon at `side` pixels and nothing else.
+pub fn small(icon: &Icon, side: u32) -> Vec<u8> {
+    fit(&icon.bits, icon.side as usize, side as usize).into_iter().map(|v| (v * 255.0).round() as u8).collect()
+}
 fn soften(a: &[f32], side: usize, sigma: f32) -> Vec<f32> {
     let r = (sigma * 3.0).ceil() as i32;
     let w: Vec<f32> = (-r..=r).map(|i| (-(i * i) as f32 / (2.0 * sigma * sigma)).exp()).collect();

@@ -11,7 +11,7 @@ use std::sync::mpsc::{Sender, channel};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::*;
 
-const TRASH: &str = "::{645FF040-5081-101B-9F08-00AA002F954E}";
+pub const TRASH: &str = "::{645FF040-5081-101B-9F08-00AA002F954E}";
 
 #[derive(Clone, Debug, Default)]
 pub struct Ask {
@@ -51,7 +51,7 @@ impl std::fmt::Debug for Roster {
 }
 
 /// The Start button and the button of the rest, drawn here: four rounded tiles, and three dots on a plate.
-fn drawn(more: bool, accent: [f32; 3]) -> Icon {
+pub fn drawn(more: bool, accent: [f32; 3]) -> Icon {
     const N: i32 = 256;
     let round = |x: f32, y: f32, c: [f32; 2], h: [f32; 2], r: f32| {
         let q = [(x - c[0]).abs() - h[0] + r, (y - c[1]).abs() - h[1] + r];

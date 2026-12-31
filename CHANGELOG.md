@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.6.0 (31/12/2026)
+
+A janela, os seus estilos e o instalador.
+
+**Novo**
+- **Janela da Soleira**: os seus monitores em cima e os estilos embaixo, desenhados sobre o seu papel de parede com o mesmo vidro
+  da barra. Passar o mouse experimenta, clicar aplica, e dá para desfazer por 15 segundos.
+- **Ajustes com efeito na hora**: vidro, desfoque, tamanho, altura, cantos, distância, cor (uma ou duas, com opacidade), e a volta
+  ao padrão com um clique.
+- **Meus estilos**: guardam os dois monitores, as situações, as cores e os ícones da doca. Dá para renomear, duplicar, atualizar,
+  apagar com desfazer, exportar e importar. Mexer num estilo pronto cria uma cópia sua, e o pronto não muda.
+- **Favoritos e atalhos**: um para ir ao próximo favorito e um para cada estilo. Avisa quando o atalho já é do Windows, da Ilha,
+  da Orla, do Leme ou de outro programa.
+- Clique no ícone perto do relógio abre a janela; o menu do botão direito ganhou os favoritos e "Pausar".
+- **Instalador**, atalho no Menu Iniciar, abrir com o Windows, e aviso de versão nova dentro do programa.
+
+**Mudou**
+- Escolher um estilo pronto agora sempre traz ele como foi feito. O que você tinha ajustado antes virou um estilo seu.
+
 ## 0.5.0 (30/12/2026)
 
 A barra reage ao que você faz, e a cor acompanha.

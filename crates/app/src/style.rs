@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use soleira_shell::bars::Side;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Hash, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "kebab-case")]
 pub enum Style {
     Transparent,

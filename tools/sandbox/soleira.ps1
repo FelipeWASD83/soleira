@@ -22,7 +22,7 @@ function Say($what, $good, $more) { "$(if ($good) { 'ok    ' } else { 'FAILED' }
 function Original($n) { Shot $n; $d = Same 'original' $n; Say "the bar of Windows is back: $n" ($d -lt 900) "$d points differ" }
 function Dressed($n) { Shot $n; $d = Same 'original' $n; Say "the bar is dressed: $n" ($d -gt 20000) "$d points differ" }
 function Config { Get-Content "$env:USERPROFILE\.soleira\config.json" -Raw | ConvertFrom-Json }
-function Open([string[]]$a) { if ($a) { Start-Process $app -ArgumentList $a } else { Start-Process $app } }
+function Open([string[]]$a) { if ($a) { Start-Process $app -ArgumentList $a } else { Start-Process $app '--closed' } }
 # not -Wait: it would wait for what that process starts too
 function Order([string[]]$a) { $x = Start-Process $app -ArgumentList $a -PassThru; if (-not $x.WaitForExit(15000)) { Say "the order $a ended" $false } }
 function Quit { Order '--quit'; Start-Sleep -Milliseconds 700 }

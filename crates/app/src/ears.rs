@@ -40,6 +40,8 @@ pub enum Event {
     /// something on a bar changed
     Buttons,
     Pick(Choice),
+    /// a shortcut of a style: which one
+    Key(i32),
     Parts(isize, Option<Parts>),
     Tap(std::result::Result<Page, String>),
     /// a graphics card is ready, or could not be
@@ -196,6 +198,7 @@ unsafe extern "system" fn message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) ->
             }
             return LRESULT(1);
         }
+        WM_HOTKEY => hear(Event::Key(w.0 as i32)),
         WM_ENDSESSION if w.0 != 0 => hear(Event::End),
         _ if msg == bars && msg != 0 => hear(Event::Bars),
         _ if msg == windows && msg != 0 => {

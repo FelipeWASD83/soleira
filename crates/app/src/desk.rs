@@ -9,7 +9,9 @@ use crate::hand::{self, Button, Hand, Touch};
 use crate::ink::{Ink, Tile, margin};
 use crate::log;
 use crate::pane::Pane;
+use crate::scene::Scene;
 use crate::sheet::{Act, Sheet, Show};
+use crate::under::Under;
 use crate::works::{Job, Works};
 use soleira_shell::art::{EXPLORER, Kind};
 use soleira_shell::jump::Jump;
@@ -34,6 +36,10 @@ const PEEK: u64 = 420;
 const TIP: u64 = 90;
 /// time to cross from the dock to what it showed
 const GRACE: u64 = 260;
+/// resting this long on the edge brings a dock that is away
+const KNOCK: Duration = Duration::from_millis(70);
+/// and this long after the last use of it, it goes again
+const STAY: Duration = Duration::from_millis(480);
 /// files held this long over a program that is open bring it to the front
 const SPRING: u64 = 800;
 
@@ -102,6 +108,21 @@ pub struct Desk {
     /// windows that hold the room over each bar; they live as long as the program
     owners: HashMap<isize, Hand>,
     reserved: HashMap<isize, (RECT, i32)>,
+    /// monitors where windows may go under the bar: which, the side, and where the bar is at home
+    open: HashMap<isize, (isize, bars::Side, RECT)>,
+    /// something changed in Windows, and it may have taken that back
+    pub reopen: bool,
+    /// the edge of a monitor whose dock is away: the pointer there brings it back
+    edges: HashMap<isize, Hand>,
+    /// since when the pointer is at one
+    knock: HashMap<isize, Instant>,
+    /// when somebody last had something to do with a dock that is over a window
+    used: HashMap<isize, Instant>,
+    /// who looks at what is under each dock, while a window fills its monitor
+    unders: HashMap<isize, Under>,
+    unders_made: u32,
+    /// the bar in front was clicked, and not reached with the keyboard
+    clicked: bool,
     asked_hide: Option<Option<bool>>,
     /// the bars hide themselves now
     pub hides: bool,
@@ -150,6 +171,14 @@ impl Desk {
             kept: HashMap::new(),
             owners: HashMap::new(),
             reserved: HashMap::new(),
+            open: HashMap::new(),
+            reopen: false,
+            edges: HashMap::new(),
+            knock: HashMap::new(),
+            used: HashMap::new(),
+            unders: HashMap::new(),
+            unders_made: 0,
+            clicked: false,
             asked_hide: None,
             hides: false,
             lines: false,
@@ -198,6 +227,11 @@ impl Desk {
     pub fn forget_bars(&mut self) {
         self.kept.clear();
         self.reserved.clear();
+        self.open.clear();
+        self.edges.clear();
+        self.knock.clear();
+        self.used.clear();
+        self.unders.clear();
         self.sheet = None;
         self.float = None;
         self.menu = None;
@@ -331,6 +365,8 @@ impl App {
     pub fn settle(&mut self) {
         let mut wanted: HashSet<isize> = HashSet::new();
         let (tiles, full, lines) = (&self.desk.shop.tiles, self.desk.shop.full, self.desk.lines);
+        let over = self.config.dock.over() && !self.desk.hides;
+        let mut open: HashMap<isize, (isize, bars::Side, RECT)> = HashMap::new();
         for d in &mut self.dresses {
             let bar = d.bar.hwnd.0 as isize;
             let ready = d.dock.as_ref().is_some_and(|x| x.drawn(tiles, full)) || d.cut;
@@ -350,14 +386,18 @@ impl App {
                 && let Some(b) = d.board()
             {
                 // a window that fills the screen stops a little before the dock
-                let home = crate::dress::home(&d.bar.rect, &d.monitor.rect);
+                let home = bars::home(&d.bar.rect, &d.monitor.rect);
                 let more = match d.side {
                     bars::Side::Bottom => home.top as f32 - b[1],
                     bars::Side::Top => b[3] - home.bottom as f32,
                     bars::Side::Left => b[2] - home.right as f32,
                     bars::Side::Right => home.left as f32 - b[0],
                 };
-                let more = (more + 4.0 * d.monitor.scale).round().max(0.0) as i32;
+                // over the windows it asks for no room, and not even the bar has one
+                if over {
+                    open.insert(bar, (d.monitor.handle.0 as isize, d.side, home));
+                }
+                let more = if over { 0 } else { (more + 4.0 * d.monitor.scale).round().max(0.0) as i32 };
                 if !self.desk.owners.contains_key(&bar)
                     && let Ok(h) = Hand::new("Soleira")
                 {
@@ -384,6 +424,33 @@ impl App {
                 d.trim(false);
             }
         }
+        for d in &mut self.dresses {
+            let bar = d.bar.hwnd.0 as isize;
+            let on = open.contains_key(&bar);
+            if on != d.over {
+                d.over = on;
+                if !on {
+                    // whoever hides it now, it is not us
+                    d.leave_it();
+                }
+                self.desk.edges.remove(&bar);
+                d.hold(false);
+            }
+        }
+        let again = std::mem::take(&mut self.desk.reopen);
+        let shut: Vec<isize> = self.desk.open.keys().filter(|b| !open.contains_key(b)).copied().collect();
+        for bar in shut {
+            let (monitor, side, home) = self.desk.open.remove(&bar).unwrap();
+            self.desk.works.ask(Job::Close { bar, monitor, side, home });
+        }
+        for (bar, o) in open {
+            let job = Job::Open(o.0, o.1);
+            let old = self.desk.open.insert(bar, o);
+            if again || old != Some(o) {
+                self.desk.works.ask(job);
+                self.after(Later::Scene, 0);
+            }
+        }
         let want = if self.docked() { self.config.dock.hide } else { None };
         if self.desk.asked_hide != Some(want) {
             self.desk.asked_hide = Some(want);
@@ -395,6 +462,129 @@ impl App {
             }
         }
     }
+    /// Somebody looked under a dock.
+    pub fn found(&mut self, bar: isize, turn: u32, busy: bool) {
+        if let Some(u) = self.desk.unders.get_mut(&bar).filter(|u| u.turn == turn) {
+            log(&format!("under the dock: {}", if busy { "something" } else { "nothing" }));
+            u.busy = Some(busy);
+            self.tuck();
+        }
+    }
+    /// Whether a dock has a reason to leave a window alone. Looks under it, when that is what counts.
+    fn in_the_way(&mut self, i: usize) -> bool {
+        let d = &self.dresses[i];
+        let bar = d.bar.hwnd.0 as isize;
+        if !self.config.dock.only_covering {
+            self.desk.unders.remove(&bar);
+            return true;
+        }
+        let (area, boxes) = (d.rest(), d.stands());
+        if self.desk.unders.get(&bar).is_none_or(|u| u.area != area) {
+            self.desk.unders_made += 1;
+            let u = Under::watch(&d.monitor, area, bar, self.desk.unders_made, boxes, self.ears.mouth.clone());
+            self.desk.unders.insert(bar, u);
+            return d.tucked();
+        }
+        let u = &self.desk.unders[&bar];
+        u.at(boxes);
+        u.busy.unwrap_or(d.tucked())
+    }
+    /// A dock over the windows goes away while one of them fills the monitor, unless somebody wants it.
+    pub fn tuck(&mut self) {
+        let now = Instant::now();
+        let mut p = POINT::default();
+        let _ = unsafe { GetCursorPos(&mut p) };
+        let inside = |r: &RECT, by: i32| p.x >= r.left - by && p.x < r.right + by && p.y >= r.top - by && p.y < r.bottom + by;
+        let front = bars::is_bar(unsafe { GetForegroundWindow() });
+        let (menu, sheet) = (bars::menu(), self.desk.sheet.as_ref().filter(|s| s.open()).and_then(Sheet::of).map(|s| s.0));
+        let mut next: Option<u64> = None;
+        let mut turned = false;
+        if !front {
+            self.desk.clicked = false;
+        }
+        for i in 0..self.dresses.len() {
+            let there = self.fills.get(&(self.dresses[i].bar.hwnd.0 as isize)).map_or(Scene::Free, |s| s.now);
+            let way = there == Scene::Window && self.dresses[i].over && self.in_the_way(i);
+            let d = &self.dresses[i];
+            let (bar, m, k) = (d.bar.hwnd.0 as isize, d.monitor.rect, d.monitor.scale);
+            if !d.over || there == Scene::Free {
+                self.desk.unders.remove(&bar);
+            }
+            if !d.over {
+                continue;
+            }
+            let home = bars::home(&d.bar.rect, &m);
+            // with a monitor right after the edge, the bar would only go to it
+            let past = soleira_shell::room::slid(&home, d.side, 1.0);
+            let beside = self.monitors.iter().any(|o| o.handle != d.monitor.handle && past.left < o.rect.right && past.right > o.rect.left && past.top < o.rect.bottom && past.bottom > o.rect.top);
+            let fills = way && !beside;
+            let film = d.tucked() && bars::film(&m);
+            let edge = match d.side {
+                bars::Side::Bottom => RECT { top: m.bottom - 2, ..m },
+                bars::Side::Top => RECT { bottom: m.top + 2, ..m },
+                bars::Side::Left => RECT { right: m.left + 2, ..m },
+                bars::Side::Right => RECT { left: m.right - 2, ..m },
+            };
+            let mut wants = !fills;
+            if fills && d.tucked() {
+                if film || !inside(&edge, 0) {
+                    self.desk.knock.remove(&bar);
+                } else if let Some(t) = self.desk.knock.get(&bar) {
+                    wants = t.elapsed() >= KNOCK;
+                    next = Some(next.unwrap_or(30).min(30));
+                }
+            } else if fills {
+                let board = d.board().unwrap_or_default().map(|v| v as i32);
+                let on = inside(&home, 0) || inside(&RECT { left: board[0], top: board[1], right: board[2], bottom: board[3] }, (10.0 * k) as i32);
+                self.desk.clicked |= front && on;
+                let drag = d.dock.as_ref().is_some_and(|x| x.drag.is_some() || x.focus.is_some());
+                if on || menu || drag || sheet == Some(bar) || front && !self.desk.clicked {
+                    self.desk.used.insert(bar, now);
+                }
+                // it was there for the person who made the window big, too, and not only for who called it
+                wants = self.desk.used.get(&bar).is_some_and(|t| now.saturating_duration_since(*t) < STAY);
+                next = Some(next.unwrap_or(110).min(110));
+            }
+            let d = &mut self.dresses[i];
+            if wants == d.tucked() {
+                log(&format!("{}: the dock {}", d.monitor.name, if wants { "comes" } else { "goes" }));
+                d.put_away(!wants);
+                self.desk.knock.remove(&bar);
+                if wants {
+                    self.desk.used.insert(bar, now);
+                    d.covered = false;
+                    next = Some(next.unwrap_or(110).min(110));
+                }
+                turned = true;
+            } else if d.astray() {
+                d.insist();
+                next = Some(next.unwrap_or(250).min(250));
+            }
+            let away = d.tucked() && !film;
+            if away && !self.desk.edges.contains_key(&bar)
+                && let Ok(h) = Hand::new("Soleira")
+            {
+                self.desk.edges.insert(bar, h);
+            }
+            if let Some(h) = self.desk.edges.get_mut(&bar) {
+                if away {
+                    h.shape(edge, &[(edge, 0)]);
+                }
+                if away != h.shown() {
+                    h.show(away);
+                    if away {
+                        h.raise();
+                    }
+                }
+            }
+        }
+        if turned {
+            self.after(Later::Order, 0);
+        }
+        if let Some(ms) = next {
+            self.after(Later::Tuck, ms);
+        }
+    }
     pub fn was_hiding(&mut self, was: bool) {
         if self.desk.asked_hide.flatten().is_some() && self.config.dock.was_hiding.is_none() {
             self.config.dock.was_hiding = Some(was);
@@ -403,7 +593,7 @@ impl App {
     }
     /// The shape of the bars once more, where it has to be. Never while a bar comes or goes: cut then, it stops halfway.
     pub fn cut_again(&mut self) {
-        self.desk.lines = self.desk.hides || self.dresses.iter().any(|d| d.gone());
+        self.desk.lines = self.desk.hides || self.dresses.iter().any(|d| d.gone() && !d.over);
         self.settle();
         for (bar, (boxes, _)) in &self.desk.kept {
             self.desk.works.ask(Job::Again(*bar, boxes.clone()));
@@ -434,7 +624,7 @@ impl App {
     /// Everything of the Explorer goes back to what it was, while there is somebody to do it.
     pub fn give_back(&mut self) {
         self.desk.sheet = None;
-        let had = !self.desk.kept.is_empty() || !self.desk.reserved.is_empty() || self.config.dock.was_hiding.is_some();
+        let had = !self.desk.open.is_empty() || !self.desk.kept.is_empty() || !self.desk.reserved.is_empty() || self.config.dock.was_hiding.is_some();
         for bar in self.desk.kept.drain().map(|x| x.0) {
             self.desk.works.ask(Job::Whole(bar));
         }
@@ -443,6 +633,13 @@ impl App {
                 self.desk.works.ask(Job::Free(o.hwnd.0 as isize));
             }
         }
+        for (bar, (monitor, side, home)) in self.desk.open.drain() {
+            self.desk.works.ask(Job::Close { bar, monitor, side, home });
+        }
+        self.desk.edges.clear();
+        self.desk.knock.clear();
+        self.desk.used.clear();
+        self.desk.unders.clear();
         if let Some(was) = self.config.dock.was_hiding.take() {
             self.desk.works.ask(Job::Hide(was));
         }
@@ -497,6 +694,12 @@ impl App {
                 self.touch_sheet(t, was_menu);
             } else if let Some(i) = self.dresses.iter().position(|d| d.hand.as_ref().is_some_and(|x| x.hwnd.0 as isize == h)) {
                 self.touch(i, t);
+            } else if let Some(bar) = self.desk.edges.iter().find(|e| e.1.hwnd.0 as isize == h).map(|e| *e.0)
+                && matches!(t, Touch::Move(..) | Touch::Over(..))
+            {
+                // only passing by is not asking for it
+                self.desk.knock.entry(bar).or_insert_with(Instant::now);
+                self.after(Later::Tuck, KNOCK.as_millis() as u64 + 5);
             }
         }
     }
@@ -942,7 +1145,7 @@ impl App {
             What::Trash => Sheet::tip(lang.trash()),
             What::More if matches!(how, Show::Menu(_)) => Sheet::others(&rest),
             What::More => Sheet::tip(lang.more()),
-            What::Line => Sheet::dock(lang, self.desk.hides),
+            What::Line => Sheet::dock(lang, self.desk.hides, self.config.dock.over(), self.config.dock.only_covering),
         };
         let fits = self.desk.sheet.as_ref().is_some_and(|s| s.fits(d, self.around.light));
         if !fits {
@@ -1033,6 +1236,19 @@ impl App {
                 self.config.save();
                 self.serve();
                 self.show_looks();
+            }
+            Act::Over(on) => {
+                self.config.dock.over = Some(on);
+                if on {
+                    self.config.dock.hide = self.config.dock.hide.map(|_| false);
+                }
+                self.config.save();
+                self.settle();
+            }
+            Act::Covering(on) => {
+                self.config.dock.only_covering = on;
+                self.config.save();
+                self.tuck();
             }
             Act::Hide(on) => {
                 self.config.dock.hide = Some(on);

@@ -57,6 +57,16 @@ pub struct Adjust {
     /// side of the icons of a dock
     #[serde(skip_serializing_if = "Option::is_none")]
     pub icons: Option<f32>,
+    /// the piece of the clock, where it is a piece of its own: across the bar, its corners, and from it to the end
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tray_height: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tray_corners: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tray_gap: Option<f32>,
+    /// how much of it goes past its icons
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tray_pad: Option<f32>,
     /// while something plays, the color is the one of its cover
     #[serde(skip_serializing_if = "Option::is_none")]
     pub music: Option<bool>,
@@ -74,6 +84,10 @@ impl Adjust {
             height: fit(self.height, 34.0, 110.0),
             gap: fit(self.gap, 0.0, 200.0),
             icons: fit(self.icons, 32.0, 64.0),
+            tray_height: fit(self.tray_height, 28.0, 46.0),
+            tray_corners: fit(self.tray_corners, 0.0, 23.0),
+            tray_gap: fit(self.tray_gap, 0.0, 12.0),
+            tray_pad: fit(self.tray_pad, 0.0, 40.0),
             music: self.music,
         }
     }
@@ -197,8 +211,15 @@ pub struct Room {
 pub struct Plan {
     pub pieces: [Option<[f32; 4]>; MOST],
     pub radius: f32,
+    /// of the piece of the clock, when it is another
+    pub corner: Option<f32>,
     pub levels: Levels,
     pub glass: Option<Glass>,
+}
+impl Plan {
+    pub fn round_of(&self, slot: usize) -> f32 {
+        self.corner.filter(|_| slot == TRAY).unwrap_or(self.radius)
+    }
 }
 /// How much there is of each layer, 0 to 1.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -221,6 +242,8 @@ pub struct Glass {
     /// 1 is the glass as it was made
     pub refraction: f32,
     pub tint: [f32; 4],
+    /// the color at the other end
+    pub tint_to: [f32; 3],
 }
 
 /// pieces closer than this are one
@@ -280,18 +303,37 @@ pub fn plan(style: Style, adjust: &Adjust, around: &Around, room: &Room) -> Plan
     let (along, across) = split(room.bar, up);
     let thick = across[1] - across[0];
     let mut pieces = [None; MOST];
-    let mut radius = 0.0;
+    let (mut radius, mut corner) = (0.0, None);
     // the transparent style has pieces too: nobody sees them, and what holds the text up is around them
     let bare = style == Style::Transparent && color.is_none();
     if style.loose() || bare {
         // in a dock these numbers are about the dock, and the tray beside it is a plain island
-        let adjust = if style.dock() { &Adjust::default() } else { adjust };
+        let own = Adjust { tray_height: adjust.tray_height, tray_corners: adjust.tray_corners, tray_gap: adjust.tray_gap, tray_pad: adjust.tray_pad, ..Default::default() };
+        let adjust = if style.dock() { &own } else { adjust };
         let inset = ((thick - adjust.height.unwrap_or(thick - 6.0)) / 2.0).clamp(1.0, thick * 0.2);
-        let across = [across[0] + inset, across[1] - inset];
+        let (edge, across) = (across, [across[0] + inset, across[1] - inset]);
         let gap = adjust.gap.unwrap_or(5.0).min((along[1] - along[0]) * 0.2);
         // until the parts of the bar are known, islands are one block
         if style.islands() || bare {
             pieces = islands(room, along, across, gap);
+        }
+        // the clock is alone: what was chosen for its piece counts. Joined with the programs it is part of theirs
+        if style.islands()
+            && let Some(p) = pieces[TRAY].as_mut()
+        {
+            let (mut a, mut c) = split(*p, up);
+            if let Some(h) = adjust.tray_height {
+                let inset = ((thick - h) / 2.0).clamp(1.0, thick * 0.3);
+                c = [edge[0] + inset, edge[1] - inset];
+            }
+            if let Some(g) = adjust.tray_gap {
+                a[1] = along[1] - g;
+            }
+            if let Some(g) = adjust.tray_pad {
+                a[0] += PAD - g;
+            }
+            corner = Some(adjust.tray_corners.or(adjust.corners).unwrap_or(19.0).min((c[1] - c[0]) / 2.0));
+            *p = whole(a, c, up);
         }
         if pieces.iter().all(Option::is_none) {
             pieces[PROGRAMS] = Some(whole([along[0] + gap, along[1] - gap], across, up));
@@ -351,8 +393,9 @@ pub fn plan(style: Style, adjust: &Adjust, around: &Around, room: &Room) -> Plan
         frost: adjust.blur.unwrap_or(9.0),
         refraction: adjust.refraction.unwrap_or(1.0),
         tint: chosen(color).map_or([0.0; 4], |(a, _)| [a[0], a[1], a[2], adjust.opacity.unwrap_or(0.35)]),
+        tint_to: chosen(color).map_or([0.0; 3], |(_, b)| b),
     });
-    Plan { pieces, radius, levels, glass }
+    Plan { pieces, radius, corner, levels, glass }
 }
 
 #[cfg(test)]
@@ -393,6 +436,22 @@ mod test {
         r.programs[0][2] = 2490.0;
         let p = plan(Style::DockGlass, &Adjust { height: Some(90.0), ..Default::default() }, &DARK, &r);
         assert_eq!(p.pieces, [Some(at), Some([2489.0, 43.0, 2747.0, 85.0]), Some([5.0, 43.0, 169.0, 85.0]), None]);
+    }
+
+    #[test]
+    fn the_piece_of_the_clock_has_its_own_numbers() {
+        let own = Adjust { height: Some(90.0), corners: Some(30.0), tray_height: Some(34.0), tray_corners: Some(8.0), tray_gap: Some(0.0), tray_pad: Some(19.0), ..Default::default() };
+        let mut r = room();
+        r.dock = Some([1100.0, 10.0, 1650.0, 82.0]);
+        let p = plan(Style::DockGlass, &own, &DARK, &r);
+        assert_eq!((p.pieces[TRAY], p.round_of(TRAY)), (Some([2479.0, 47.0, 2752.0, 81.0]), 8.0));
+        // where it says nothing it goes with the others, and it never makes the bar taller
+        let p = plan(Style::IslandsGlass, &Adjust { corners: Some(5.0), ..Default::default() }, &DARK, &room());
+        assert_eq!((p.round_of(TRAY), p.round_of(PROGRAMS)), (5.0, 5.0));
+        // joined with the programs, it is not a piece
+        let mut r = room();
+        r.programs[0][2] = 2480.0;
+        assert_eq!(plan(Style::IslandsGlass, &own, &DARK, &r).corner, None);
     }
 
     #[test]

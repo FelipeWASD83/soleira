@@ -80,11 +80,16 @@ pub fn run(folder: &str) {
         v.ui.i.at = Some([150.0, 480.0]);
         v.wear(Pick::Ready(Style::IslandsFrosted));
         shot(&mut v, "2-worn", s, 1.25);
-        for (i, name) in ["color", "scenes", "keys", "program"].into_iter().enumerate() {
+        for (i, name) in ["color", "scenes", "keys", "program", "corner"].into_iter().enumerate() {
             v.ui.i.at = None;
             v.part(i);
             shot(&mut v, &format!("3-{name}"), s, 1.0);
         }
+        v.wear(Pick::Ready(Style::DockGlass));
+        v.config.dock.only_covering = true;
+        v.part(5);
+        shot(&mut v, "3-dock", s, 1.0);
+        v.wear(Pick::Ready(Style::IslandsFrosted));
         v.part(0);
         // a change makes a copy, and the shelf of the person has it
         press(&mut v, 1050.0, 480.0, s);

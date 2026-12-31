@@ -28,6 +28,8 @@ pub struct Picture {
     pub glass: f32,
     /// box, corners and strength of the plate under the program in front, where there is no glass to make a drop
     pub plate: ([f32; 4], f32, f32),
+    /// where the two colors are whole, along the bar
+    pub ends: [f32; 2],
 }
 
 struct Plate {
@@ -52,6 +54,8 @@ pub struct Pane {
     root: ContainerVisual,
     plates: Vec<Plate>,
     stops: [CompositionColorGradientStop; 2],
+    blend: CompositionLinearGradientBrush,
+    upright: bool,
     glass: SpriteVisual,
     plate: (ShapeVisual, CompositionRoundedRectangleGeometry),
     /// what lies on the pieces: icons, words
@@ -225,7 +229,7 @@ impl Pane {
         for v in [halos.cast::<Visual>()?, shadows.cast()?, bodies.cast()?, lines.cast()?, plate.cast()?, glass.cast()?, over.cast()?] {
             root.Children()?.InsertAtTop(&v)?;
         }
-        Ok(Pane { hwnd, area, scale: k, comp: comp.clone(), _target: target, root, plates, stops, glass, plate: (plate, place), over, shown: None })
+        Ok(Pane { hwnd, area, scale: k, comp: comp.clone(), _target: target, root, plates, stops, blend: tint, upright, glass, plate: (plate, place), over, shown: None })
     }
 
     /// Lays the frames of the glass over the frosted layers.
@@ -293,6 +297,10 @@ impl Pane {
             self.plate.1.SetSize(v2((at[2] - at[0] - 2.0 * e).max(0.0), (at[3] - at[1] - 2.0 * e).max(0.0)))?;
             self.plate.1.SetCornerRadius(v2((round - e).max(0.0), (round - e).max(0.0)))?;
         }
+        let size = if self.upright { self.size().Height } else { self.size().Width } as f32;
+        let ends = p.ends.map(|v| if self.upright { v2(0.0, v / size) } else { v2(v / size, 0.0) });
+        self.blend.SetStartPoint(ends[0])?;
+        self.blend.SetEndPoint(ends[1])?;
         self.stops[0].SetColor(color(l.from, 1.0))?;
         self.stops[1].SetColor(color(l.to, 1.0))?;
         self.glass.SetIsVisible(p.glass > 0.001)?;

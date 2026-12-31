@@ -42,6 +42,11 @@ pub struct Look {
     pub shadow: f32,
     pub shade: f32,
     pub tint: [f32; 4],
+    /// the color at the other end, and where both ends are, in pixels of the drawing
+    pub tint_to: [f32; 3],
+    pub ends: [f32; 2],
+    /// the ends are the top and the bottom
+    pub upright: bool,
     /// 0 dark glass, 1 light glass
     pub pale: f32,
 }
@@ -49,7 +54,7 @@ impl Look {
     /// For a bar of `height` units: strong rim, calm middle.
     pub fn bar(height: f32) -> Look {
         let bevel = (height * 0.36).min(26.0);
-        Look { bevel, depth: bevel * 2.2 + 9.0, frost: 9.0, clear: 0.0, dispersion: 0.17, light: [-0.42, -0.91], melt: 22.0, shadow: 22.0, shade: 0.85, tint: [0.0; 4], pale: 0.0 }
+        Look { bevel, depth: bevel * 2.2 + 9.0, frost: 9.0, clear: 0.0, dispersion: 0.17, light: [-0.42, -0.91], melt: 22.0, shadow: 22.0, shade: 0.85, tint: [0.0; 4], tint_to: [0.0; 3], ends: [0.0, 1.0], upright: false, pale: 0.0 }
     }
 }
 
@@ -85,6 +90,7 @@ struct Frame {
     b: [f32; 4],
     c: [f32; 4],
     tint: [f32; 4],
+    tint_to: [f32; 4],
     lens: [f32; 4],
     lens_a: [f32; 4],
     lens_b: [f32; 4],
@@ -184,8 +190,9 @@ impl Material {
             glow: [[0.0; 4]; MOST],
             a: [look.bevel * k, look.depth * k, (look.frost * k).max(1.0).log2(), look.clear],
             b: [look.dispersion, look.light[0] / l, look.light[1] / l, look.melt * k],
-            c: [look.shadow * k, look.shade, 0.0, 0.0],
+            c: [look.shadow * k, look.shade, look.ends[0], look.ends[1]],
             tint: look.tint,
+            tint_to: [look.tint_to[0], look.tint_to[1], look.tint_to[2], look.upright as u8 as f32],
             lens: [0.0, 0.0, 1.0, 1.0],
             lens_a: [1.0; 4],
             lens_b: [0.0; 4],
@@ -252,7 +259,7 @@ mod test {
 
     #[test]
     fn the_numbers_have_the_layout_the_shader_expects() {
-        assert_eq!(size_of::<Frame>(), 16 * (3 + 3 * MOST + 8));
+        assert_eq!(size_of::<Frame>(), 16 * (3 + 3 * MOST + 9));
         assert_eq!(std::mem::offset_of!(Frame, a), 16 * (3 + 3 * MOST));
     }
 }

@@ -3,11 +3,12 @@
 use crate::config::Config;
 use crate::ears::{Event, Mouth};
 use soleira_shell::bars::Side;
-use soleira_shell::{bars, cut};
+use soleira_shell::{bars, cut, room};
 use std::collections::HashMap;
 use std::sync::mpsc::{Sender, channel};
 use std::time::Duration;
 use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Gdi::HMONITOR;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::WM_APP;
 
@@ -20,6 +21,10 @@ pub enum Job {
     /// keeps `more` pixels free over a bar, in the name of a window of ours, while the bar does not hide
     Reserve { of: isize, monitor: RECT, side: Side, more: i32 },
     Free(isize),
+    /// windows may go under a bar that floats, until the end of its monitor
+    Open(isize, Side),
+    /// and not any more: the bar that was maybe away goes to its place
+    Close { bar: isize, monitor: isize, side: Side, home: RECT },
     /// the bar hides itself, or not
     Hide(bool),
     /// hides itself, and has to be told once more
@@ -56,6 +61,9 @@ pub fn hiding(on: bool) -> bool {
 /// Everything of the Explorer that was changed from outside goes back. For whoever is left when the program is gone.
 pub fn give_back(c: &mut Config) {
     cut::give_all_back();
+    if state() & ABS_AUTOHIDE as usize == 0 {
+        room::give_back();
+    }
     if let Some(was) = c.dock.was_hiding.take() {
         hiding(was);
         c.save();
@@ -133,6 +141,15 @@ impl Works {
                         if let Some(mut s) = strips.remove(&of) {
                             strip(of, &mut s, false);
                         }
+                    }
+                    Job::Open(monitor, side) => {
+                        if room::open(HMONITOR(monitor as _), side) {
+                            crate::log("windows may go under the bar");
+                        }
+                    }
+                    Job::Close { bar, monitor, side, home } => {
+                        room::put(HWND(bar as _), &home);
+                        room::close(HMONITOR(monitor as _), side, &home);
                     }
                     Job::Hide(on) => {
                         let was = hiding(on);

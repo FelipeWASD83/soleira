@@ -10,7 +10,7 @@ use soleira_glass::material::{Behind, Look, Material, Piece};
 use soleira_glass::monitor::Monitor;
 use soleira_glass::spring::Spring;
 use soleira_glass::surface::Chain;
-use soleira_shell::bars::{Bar, Side};
+use soleira_shell::bars::{home, Bar, Side};
 use soleira_shell::parts::Parts;
 use std::time::{Duration, Instant};
 use windows::UI::Composition::Compositor;
@@ -58,13 +58,15 @@ pub struct Dress {
     edges: [[Spring; 4]; MOST],
     here: [bool; MOST],
     radius: Spring,
+    /// of the piece of the clock
+    corner: Spring,
     /// frost, veil, tint, line, shadow, the two colors, and the soft support
     levels: [Spring; 12],
     glass: Spring,
     pale: Spring,
     refraction: Spring,
     haze: Spring,
-    stain: [Spring; 4],
+    stain: [Spring; 7],
     glazing: Option<Glazing>,
     looks: u32,
     /// the background of Windows is out of the way
@@ -89,6 +91,10 @@ pub struct Dress {
     slip: [f32; 2],
     /// somebody is using the dock: it does not hide
     held: bool,
+    /// windows go under it, and it is this program that takes the bar away
+    pub over: bool,
+    /// 0 to 1: how much of the bar is out of the monitor, by our hand
+    tuck: Spring,
     /// only the colors are changing, and slowly
     pub fading: bool,
     slow: bool,
@@ -105,12 +111,6 @@ const QUICK: f32 = 0.32;
 const SLOW: f32 = 3.0;
 fn flat(l: &Levels) -> [f32; 12] {
     [l.frost, l.veil, l.tint, l.line, l.shadow, l.from[0], l.from[1], l.from[2], l.to[0], l.to[1], l.to[2], l.soft]
-}
-
-/// Where a bar is when it is not hiding: past the end of the monitor there is nothing.
-pub fn home(b: &RECT, m: &RECT) -> RECT {
-    let (dx, dy) = ((m.left - b.left).max(0) + (m.right - b.right).min(0), (m.top - b.top).max(0) + (m.bottom - b.bottom).min(0));
-    RECT { left: b.left + dx, top: b.top + dy, right: b.right + dx, bottom: b.bottom + dy }
 }
 
 /// How much of each piece is not inside a bigger one.
@@ -141,12 +141,13 @@ impl Dress {
             edges: [[px(0.0); 4]; MOST],
             here: [false; MOST],
             radius: px(0.0),
+            corner: px(0.0),
             levels: [part(0.0); 12],
             glass: part(0.0),
             pale: part(0.0),
             refraction: part(1.0),
             haze: part(9.0),
-            stain: [part(0.0); 4],
+            stain: [part(0.0); 7],
             glazing: None,
             looks: 0,
             bare: false,
@@ -162,6 +163,8 @@ impl Dress {
             cut: false,
             slip: [0.0; 2],
             held: false,
+            over: false,
+            tuck: Spring::new(0.0, 0.42, 0.92).eps(0.002),
             fading: false,
             slow: false,
         };
@@ -201,6 +204,7 @@ impl Dress {
             }
         }
         self.radius.jump(old.radius.x);
+        self.corner.jump(old.corner.x);
         self.levels = old.levels;
         (self.pale, self.refraction, self.haze, self.stain) = (old.pale, old.refraction, old.haze, old.stain);
         self.aim();
@@ -254,7 +258,7 @@ impl Dress {
     }
     /// Nothing of it is on the screen.
     pub fn gone(&self) -> bool {
-        self.away() && (self.rise.x < 0.5 || self.dock.as_ref().is_none_or(Dock::hidden))
+        self.away() && (!self.over || self.tucked()) && (self.rise.x < 0.5 || self.dock.as_ref().is_none_or(Dock::hidden))
     }
 
     // ------------------------------------------------------------------------------------------------ the dock
@@ -263,10 +267,40 @@ impl Dress {
     pub fn docked(&self) -> bool {
         self.style.dock() && self.cut && self.bare && self.dock.is_some()
     }
+    /// Out of the way, or going there.
+    pub fn tucked(&self) -> bool {
+        self.tuck.to > 0.5
+    }
+    /// Goes past the end of the monitor, or comes back. The drawing follows what the bar really does.
+    pub fn put_away(&mut self, on: bool) {
+        self.tuck.to = on as u8 as f32;
+        self.hold(self.held);
+    }
+    /// It is not ours to move any more.
+    pub fn leave_it(&mut self) {
+        self.tuck.jump(0.0);
+    }
+    /// The bar is not where it was left: the Explorer put it somewhere else.
+    pub fn astray(&self) -> bool {
+        self.over && self.tuck.resting() && self.bar.rect != self.left_at()
+    }
+    pub fn insist(&self) {
+        soleira_shell::room::put(self.bar.hwnd, &self.left_at());
+    }
+    fn left_at(&self) -> RECT {
+        soleira_shell::room::slid(&home(&self.bar.rect, &self.monitor.rect), self.side, self.tuck.x)
+    }
+    /// The same bar in another dress: it is as far as it was.
+    pub fn stays(&mut self, old: &Dress) {
+        (self.over, self.tuck) = (old.over && self.style.dock(), old.tuck);
+        if self.over {
+            self.follow(old.bar.rect);
+        }
+    }
     /// Somebody is on it, or a menu of it is open.
     pub fn hold(&mut self, on: bool) {
         self.held = on;
-        let hide = self.away() && !on;
+        let hide = if self.over { self.tucked() } else { self.away() && !on };
         if let Some(d) = &mut self.dock {
             d.hide(hide);
             (self.moving, self.fading) = (true, false);
@@ -355,6 +389,17 @@ impl Dress {
         let a = &self.pane.area;
         Some([b[0] + a.left as f32, b[1] + a.top as f32, b[2] + a.left as f32, b[3] + a.top as f32])
     }
+    /// Where its pieces are while it is there, whether it is or not.
+    pub fn stands(&self) -> Vec<RECT> {
+        let a = self.rest();
+        let clock = self.here[TRAY].then(|| self.edges[TRAY].map(|s| s.to));
+        let e = 3.0 * self.monitor.scale;
+        [self.dock.as_ref().map(|d| d.home()), clock]
+            .into_iter()
+            .flatten()
+            .map(|b| RECT { left: a.left + (b[0] - e) as i32, top: a.top + (b[1] - e) as i32, right: a.left + (b[2] + e) as i32, bottom: a.top + (b[3] + e) as i32 })
+            .collect()
+    }
     /// Something changed on the dock: there is movement to make.
     pub fn stir(&mut self) {
         (self.moving, self.fading) = (true, false);
@@ -431,6 +476,7 @@ impl Dress {
         }
         self.rise.to = self.docked() as u8 as f32;
         self.radius.to = plan.radius * k;
+        self.corner.to = plan.round_of(TRAY) * k;
         let mut l = plan.levels;
         if !self.bare {
             // the bar of Windows still covers everything but the shadow
@@ -441,7 +487,7 @@ impl Dress {
         if let Some(g) = &plan.glass {
             self.refraction.to = g.refraction;
             self.haze.to = g.frost;
-            self.stain.iter_mut().zip(g.tint).for_each(|(s, v)| s.to = v);
+            self.stain.iter_mut().zip(g.tint.into_iter().chain(g.tint_to)).for_each(|(s, v)| s.to = v);
         }
         (self.moving, self.fading) = (true, false);
         self.weigh();
@@ -457,7 +503,7 @@ impl Dress {
     }
 
     fn shapes(&mut self) -> impl Iterator<Item = &mut Spring> {
-        self.edges.iter_mut().flatten().chain([&mut self.rise, &mut self.radius, &mut self.glass, &mut self.pale, &mut self.refraction, &mut self.haze])
+        self.edges.iter_mut().flatten().chain([&mut self.rise, &mut self.radius, &mut self.corner, &mut self.glass, &mut self.pale, &mut self.refraction, &mut self.haze])
     }
     /// Goes there at once.
     pub fn land(&mut self) {
@@ -492,6 +538,13 @@ impl Dress {
         if let Some(d) = &mut self.dock {
             d.rise(self.rise.x);
             going |= d.step(dt);
+        }
+        if self.over && !self.tuck.resting() {
+            if calm {
+                self.tuck.jump(self.tuck.to);
+            }
+            going |= self.tuck.step(dt, calm);
+            self.insist();
         }
         self.fading = self.slow && !going;
         self.moving = going || colors;
@@ -537,8 +590,17 @@ impl Dress {
             Some(r)
         })
     }
+    /// Two colors go from one end of the bar to the other, and on a dock from one end of it to the other.
+    fn ends(&self) -> [f32; 2] {
+        let (up, size) = (self.side.upright() as usize, self.pane.size());
+        let whole = [0.0, [size.Width, size.Height][up] as f32];
+        let Some(d) = &self.dock else { return whole };
+        let p = d.home();
+        std::array::from_fn(|i| whole[i] + (p[up + 2 * i] - whole[i]) * self.rise.x)
+    }
     fn rounds(&self) -> [f32; MOST] {
         let mut r = [self.radius.x; MOST];
+        r[TRAY] = self.corner.x;
         if let Some(d) = &self.dock {
             r[PROGRAMS] += (d.radius() - r[PROGRAMS]) * self.rise.x;
         }
@@ -550,7 +612,7 @@ impl Dress {
         let pieces = self.pieces();
         let free = free(&pieces);
         let plate = self.dock.as_ref().map_or(([0.0; 4], 0.0, 0.0), Dock::plate);
-        let p = Picture { pieces, free, radius: self.rounds(), levels, glass: self.glass.x, plate };
+        let p = Picture { pieces, free, radius: self.rounds(), levels, glass: self.glass.x, plate, ends: self.ends() };
         self.pane.paint(&p)
     }
 
@@ -574,7 +636,7 @@ impl Dress {
     }
     /// Where the drawing is when the bar is in its place. The glass always sees what is there, also while it slides: past
     /// the end of the monitor there is nothing to see.
-    fn rest(&self) -> RECT {
+    pub fn rest(&self) -> RECT {
         Dress::area(&home(&self.bar.rect, &self.monitor.rect), self.side, self.monitor.scale, self.style.dock())
     }
     fn look(&mut self, gpu: &Gpu, mouth: &Mouth) -> u32 {
@@ -644,7 +706,7 @@ impl Dress {
     /// Looks at what came and draws, if there is a reason to.
     pub fn draw(&mut self, gpu: &Gpu) -> Result<()> {
         let k = self.monitor.scale;
-        let (area, pieces, rounds) = (self.rest(), self.pieces(), self.rounds());
+        let (area, pieces, rounds, ends) = (self.rest(), self.pieces(), self.rounds(), self.ends());
         let Some(g) = &mut self.glazing else { return Ok(()) };
         let reach = REACH * k;
         let near: Vec<RECT> = pieces.iter().flatten().map(|r| RECT { left: area.left + (r[0] - reach) as i32, top: area.top + (r[1] - reach) as i32, right: area.left + (r[2] + reach) as i32, bottom: area.top + (r[3] + reach) as i32 }).collect();
@@ -674,7 +736,9 @@ impl Dress {
         let mut look = Look::bar(tall);
         look.depth *= self.refraction.x;
         look.frost = self.haze.x;
-        look.tint = self.stain.map(|s| s.x);
+        look.tint = std::array::from_fn(|i| self.stain[i].x);
+        look.tint_to = std::array::from_fn(|i| self.stain[4 + i].x);
+        (look.ends, look.upright) = (ends, self.side.upright());
         look.pale = self.pale.x;
         // what is already inside another piece would swell its outline
         let free = free(&pieces);

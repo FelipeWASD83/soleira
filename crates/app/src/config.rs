@@ -54,6 +54,12 @@ pub struct Docks {
     /// hides itself; without a choice it does what the bar of Windows does
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hide: Option<bool>,
+    /// stays over the windows, and goes away while one of them fills the monitor; without a choice it does
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub over: Option<bool>,
+    /// and then it only goes away when it is in the way of something
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub only_covering: bool,
     /// how the bar of Windows was before that choice, to go back to when the dock leaves
     #[serde(skip_serializing_if = "Option::is_none")]
     pub was_hiding: Option<bool>,
@@ -62,6 +68,9 @@ pub struct Docks {
     pub looks: BTreeMap<String, String>,
 }
 impl Docks {
+    pub fn over(&self) -> bool {
+        self.over != Some(false) && self.hide != Some(true)
+    }
     /// The drawings that were picked, of the ones that exist.
     pub fn looks(&self) -> Looks {
         Kind::ALL.into_iter().filter_map(|k| Some((k, k.drawings().iter().copied().find(|d| Some(*d) == self.looks.get(k.name()).map(String::as_str))?))).collect()

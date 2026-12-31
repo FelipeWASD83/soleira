@@ -6,5 +6,6 @@ pub mod eye;
 pub mod gpu;
 pub mod material;
 pub mod monitor;
+pub mod peek;
 pub mod spring;
 pub mod surface;

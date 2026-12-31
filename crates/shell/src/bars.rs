@@ -79,6 +79,12 @@ pub fn away(bar: &RECT, monitor: &RECT) -> bool {
     bar.left < monitor.left - 1 || bar.top < monitor.top - 1 || bar.right > monitor.right + 1 || bar.bottom > monitor.bottom + 1
 }
 
+/// Where a bar is when it is not hiding: past the end of the monitor there is nothing.
+pub fn home(b: &RECT, m: &RECT) -> RECT {
+    let (dx, dy) = ((m.left - b.left).max(0) + (m.right - b.right).min(0), (m.top - b.top).max(0) + (m.bottom - b.bottom).min(0));
+    RECT { left: b.left + dx, top: b.top + dy, right: b.right + dx, bottom: b.bottom + dy }
+}
+
 pub fn is_bar(h: HWND) -> bool {
     let mut name = [0u16; 32];
     let n = unsafe { GetClassNameW(h, &mut name) } as usize;
@@ -157,6 +163,8 @@ pub struct Near {
     /// what is seen of it, without the invisible frame that takes the mouse
     pub rect: RECT,
     pub maximized: bool,
+    /// put against an edge or a corner by Windows
+    pub snapped: bool,
     pub monitor: HMONITOR,
     /// the thread it lives in
     pub thread: u32,
@@ -170,7 +178,7 @@ pub fn windows() -> Vec<Near> {
             let mut r = RECT::default();
             let seen = unsafe { DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &mut r as *mut _ as _, size_of::<RECT>() as u32) }.is_ok();
             if let Some(rect) = if seen { Some(r) } else { rect(h) } {
-                list.push(Near { rect, maximized: unsafe { IsZoomed(h) }.as_bool(), monitor: unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) }, thread: unsafe { GetWindowThreadProcessId(h, None) } });
+                list.push(Near { rect, maximized: unsafe { IsZoomed(h) }.as_bool(), snapped: snapped(h), monitor: unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) }, thread: unsafe { GetWindowThreadProcessId(h, None) } });
             }
         }
         TRUE
@@ -178,6 +186,54 @@ pub fn windows() -> Vec<Near> {
     let mut all: Vec<Near> = vec![];
     let _ = unsafe { EnumWindows(Some(each), LPARAM(&mut all as *mut _ as isize)) };
     all
+}
+/// Not in the import libraries, and in every Windows 11.
+fn snapped(h: HWND) -> bool {
+    type Ask = unsafe extern "system" fn(HWND) -> BOOL;
+    static ASK: std::sync::LazyLock<Option<Ask>> = std::sync::LazyLock::new(|| unsafe {
+        let user = windows::Win32::System::LibraryLoader::GetModuleHandleW(w!("user32.dll")).ok()?;
+        std::mem::transmute(windows::Win32::System::LibraryLoader::GetProcAddress(user, s!("IsWindowArranged")))
+    });
+    ASK.is_some_and(|f| unsafe { f(h) }.as_bool())
+}
+/// Whether one of them fills the monitor until the edge where the bar is: maximized, or snapped there. One that somebody only
+/// left there does not count.
+pub fn filled(list: &[Near], side: Side, m: &RECT, monitor: HMONITOR) -> bool {
+    list.iter().filter(|w| w.monitor == monitor).any(|w| {
+        w.maximized
+            || w.snapped
+                && match side {
+                    Side::Bottom => w.rect.bottom >= m.bottom - 3,
+                    Side::Top => w.rect.top <= m.top + 3,
+                    Side::Left => w.rect.left <= m.left + 3,
+                    Side::Right => w.rect.right >= m.right - 3,
+                }
+    })
+}
+/// A game or a film over a whole monitor. A maximized window takes the whole monitor too when the bar floats, and what tells them
+/// apart is the frame, that only a film has not.
+pub fn film(m: &RECT) -> bool {
+    let mut film = false;
+    over(m, None, |h, r| {
+        let all = r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom;
+        let all = all && crate::apps::process_of(h.0 as isize) != std::process::id() && !of_the_shell(h) && !is_desktop(h);
+        film = all && unsafe { GetWindowLongPtrW(h, GWL_STYLE) } as u32 & WS_THICKFRAME.0 == 0;
+        all
+    });
+    film
+}
+fn is_desktop(h: HWND) -> bool {
+    let mut name = [0u16; 32];
+    let n = unsafe { GetClassNameW(h, &mut name) } as usize;
+    matches!(String::from_utf16_lossy(&name[..n]).as_str(), "Progman" | "WorkerW")
+}
+/// A menu of any program is open, or the list of the hidden icons.
+pub fn menu() -> bool {
+    let mut g = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+    let open = unsafe { GetGUIThreadInfo(0, &mut g) }.is_ok() && (g.flags.contains(GUI_INMENUMODE) || g.flags.contains(GUI_POPUPMENUMODE));
+    let mut name = [0u16; 64];
+    let n = unsafe { GetClassNameW(GetForegroundWindow(), &mut name) } as usize;
+    open || String::from_utf16_lossy(&name[..n]) == "TopLevelWindowForOverflowXamlIsland"
 }
 /// Whether one of them is maximized where the bar is, or touches it. `bar` is where it is when it does not hide.
 pub fn against(list: &[Near], bar: &RECT, side: Side, monitor: HMONITOR) -> bool {
@@ -221,7 +277,7 @@ mod test {
     #[test]
     fn a_window_against_the_bar() {
         let (bar, here, there) = (RECT { left: 0, top: 1380, right: 3440, bottom: 1440 }, HMONITOR(1 as _), HMONITOR(2 as _));
-        let on = |l, t, r, b, maximized, monitor| against(&[Near { rect: RECT { left: l, top: t, right: r, bottom: b }, maximized, monitor, thread: 0 }], &bar, Side::Bottom, here);
+        let on = |l, t, r, b, maximized, monitor| against(&[Near { rect: RECT { left: l, top: t, right: r, bottom: b }, maximized, snapped: false, monitor, thread: 0 }], &bar, Side::Bottom, here);
         assert!(on(0, 0, 3440, 1380, true, here));
         // snapped to a side, and pushed under the bar
         assert!(on(1720, 0, 3440, 1380, false, here) && on(100, 900, 800, 1420, false, here));

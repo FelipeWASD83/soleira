@@ -48,6 +48,8 @@ pub enum Event {
     Card(LUID, std::result::Result<Card, String>),
     /// the glass of a bar can see again, or could not: the bar, and which of the times it was asked
     Eye(isize, u32, std::result::Result<Box<Eye>, String>),
+    /// whether there is something under a dock: the bar, and which of the times it was asked
+    Under(isize, u32, bool),
     End,
     /// a window came to the front, or none did
     Front(isize),

@@ -11,8 +11,9 @@ cbuffer Frame : register(b0) {
     float4 glow[4];  // where the touch is
     float4 a;        // bevel, depth, frost (blur level over a busy place), how clear
     float4 b;        // dispersion, light x, light y, melting distance
-    float4 c;        // shadow size, shadow strength, -, -
+    float4 c;        // shadow size, shadow strength, where the second colour starts to come and where it is alone
     float4 tint;     // colour and how much
+    float4 tint_to;  // the second colour, and whether it comes downwards
     float4 lens;     // centre and half size
     float4 lens_a;   // radius, exponent, bevel, depth
     float4 lens_b;   // dispersion, presence, veil of light, -
@@ -60,6 +61,29 @@ float4 ps_down(float4 at : SV_Position) : SV_Target {
             if (x != 0 || y != 0) s += t0.SampleLevel(smp, uv + float2(x, y) * 2.0 * px, 0) * ((x == 0 || y == 0) ? 0.0625 : 0.03125);
     s += (t0.SampleLevel(smp, uv + px, 0) + t0.SampleLevel(smp, uv - px, 0) + t0.SampleLevel(smp, uv + float2(px.x, -px.y), 0) + t0.SampleLevel(smp, uv + float2(-px.x, px.y), 0)) * 0.125;
     return s;
+}
+// One square of the strip, `to.x` pixels wide: 1 when it has edges both ways. `to.y`: exposure of linear light, 0 when it is sRGB.
+float3 plain(int2 p) {
+    float3 k = t0.Load(int3(p, 0)).rgb;
+    if (to.y > 0.0) {
+        k = saturate(k * to.y);
+        k = k <= 0.0031308 ? k * 12.92 : 1.055 * pow(abs(k), 1.0 / 2.4) - 0.055;
+    }
+    return k;
+}
+float4 ps_busy(float4 at : SV_Position) : SV_Target {
+    int w, h, n = (int)to.x;
+    t0.GetDimensions(w, h);
+    int2 from = (int2)at.xy * n, last = int2(w, h) - 1;
+    float across = 0.0, down = 0.0;
+    [loop] for (int y = 0; y < n; y++)
+        [loop] for (int x = 0; x < n; x++) {
+            int2 p = from + int2(x, y);
+            float3 k = plain(p);
+            across += top(abs(plain(min(p + int2(1, 0), last)) - k)) > 0.07;
+            down += top(abs(plain(min(p + int2(0, 1), last)) - k)) > 0.07;
+        }
+    return min(across, down) >= 0.03 * n * n ? 1.0 : 0.0;
 }
 // B-spline read of one level, so blurred areas never show texels.
 float4 cubic(float2 uv, float level) {
@@ -213,7 +237,8 @@ float3 body(float2 p) {
     float3 around = back(p + n * 30.0 * px, 5.0);
     float3 dark = lerp(dark_body(k, wide.rgb, plain), k * 0.90 + 0.055, a.w) + max(around - lum(around), 0.0) * 0.14;
     k = lerp(dark, pale_body(k, wide.rgb, t), desk.w);
-    k = lerp(k, tint.rgb * (0.93 + 0.22 * l) + 0.04 * l, tint.a * lerp(0.82, 1.0, plain));
+    float3 hue = lerp(tint.rgb, tint_to.rgb, saturate(((tint_to.w > 0.5 ? p.y : p.x) - c.z) / max(c.w - c.z, 1.0)));
+    k = lerp(k, hue * (0.93 + 0.22 * l) + 0.04 * l, tint.a * lerp(0.82, 1.0, plain));
 
     // the lamp hangs to the left and above; what it loses at the top right comes back at the bottom
     float u = along(p);

@@ -149,7 +149,8 @@ impl Painter {
             places.extend((0..n).map(|i| (i, [from + i as f32 * 44.0 + 10.0, h - BAR + 12.0, 24.0])));
         }
         let plan = plan(s.style, &s.adjust, &s.around, &room);
-        let rounds: Vec<f32> = (0..plan.pieces.len()).map(|i| if i == 0 && s.style.dock() { dock_round } else { plan.radius }).collect();
+        let rounds: Vec<f32> = (0..plan.pieces.len()).map(|i| if i == 0 && s.style.dock() { dock_round } else { plan.round_of(i) }).collect();
+        let ends = room.dock.map_or([0.0, w], |d| [d[0], d[2]]);
         let boxes: Vec<(Box, f32)> = plan.pieces.iter().zip(&rounds).filter_map(|(p, r)| p.map(|p| ([p[0], p[1], p[2] - p[0], p[3] - p[1]], *r))).collect();
 
         // what is behind, as a texture that both Direct2D and the glass can read
@@ -166,6 +167,8 @@ impl Painter {
                 look.depth *= g.refraction;
                 look.frost = g.frost;
                 look.tint = g.tint;
+                look.tint_to = g.tint_to;
+                look.ends = ends.map(|v| v * z);
                 look.pale = light as u8 as f32;
                 let pieces: Vec<Piece> = boxes.iter().map(|(b, r)| Piece::new([b[0] * z, b[1] * z, (b[0] + b[2]) * z, (b[1] + b[3]) * z], (r * z).max(1.0))).collect();
                 self.material.draw(&c.gpu, &front.levels[0], (pw, ph), z, &Behind { strip: &back, from: [0.0, 0.0], linear: None }, &pieces, &look, None, &[], 1.0, true)?;
@@ -233,7 +236,7 @@ impl Painter {
                         }
                     }
                     if l.tint > 0.0 {
-                        c.c.FillRectangle(&rect(*b), &c.blend(&[(0.0, l.from, l.tint), (1.0, l.to, l.tint)], [0.0, 0.0], [w, 0.0])?);
+                        c.c.FillRectangle(&rect(*b), &c.blend(&[(0.0, l.from, l.tint), (1.0, l.to, l.tint)], [ends[0], 0.0], [ends[1], 0.0])?);
                     }
                     c.free();
                     if l.line > 0.0 {

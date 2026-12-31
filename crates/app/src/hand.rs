@@ -220,6 +220,9 @@ impl Hand {
             let _ = unsafe { ShowWindow(self.hwnd, if on { SW_SHOWNOACTIVATE } else { SW_HIDE }) };
         }
     }
+    pub fn raise(&self) {
+        let _ = unsafe { SetWindowPos(self.hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOOWNERZORDER) };
+    }
     pub fn shown(&self) -> bool {
         self.shown
     }

@@ -68,6 +68,7 @@ struct Undo {
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Part {
     Shape,
+    Corner,
     Color,
     Scenes,
     Icons,
@@ -832,16 +833,17 @@ impl View {
             y += 42.0;
         }
         let dock = self.look().style.dock();
-        for part in [Part::Shape, Part::Color, Part::Scenes, Part::Icons, Part::Keys, Part::Program] {
+        for part in [Part::Shape, Part::Corner, Part::Color, Part::Scenes, Part::Icons, Part::Keys, Part::Program] {
             let name = match part {
                 Part::Shape => t("Ajustes", "Adjustments"),
+                Part::Corner => t("Canto do relógio", "Clock corner"),
                 Part::Color => t("Cor", "Color"),
                 Part::Scenes => lang.scenes(),
                 Part::Icons => t("Ícones da doca", "Dock icons"),
                 Part::Keys => t("Atalhos", "Shortcuts"),
                 Part::Program => t("Programa", "Program"),
             };
-            if part == Part::Icons && !dock {
+            if part == Part::Icons && !dock || part == Part::Corner && !self.look().style.islands() {
                 continue;
             }
             self.c.fill([x, y, w, 1.0], 0.0, th.thin, 1.0);
@@ -863,6 +865,7 @@ impl View {
             if open {
                 y = match part {
                     Part::Shape => self.shape(x, y, w),
+                    Part::Corner => self.corner(x, y, w),
                     Part::Color => self.color(x, y, w),
                     Part::Scenes => self.scenes(x, y, w),
                     Part::Icons => self.icons(x, y, w),
@@ -924,6 +927,31 @@ impl View {
             y = self.value(t("Cantos", "Corners"), " px", x, y, w, a.corners, 19.0, [0.0, 23.0], |a, v| a.corners = v);
             y = self.value(t("Distância das pontas", "Distance from the ends"), " px", x, y, w, a.gap, 5.0, [0.0, 200.0], |a, v| a.gap = v);
         }
+        if s.dock() {
+            let over = self.config.dock.over();
+            if self.ui.switch(&self.c, id("over", 0), [x, y, w, 30.0], lang.over_windows(), over) {
+                self.change(None, |c, _, _| {
+                    c.dock.over = Some(!over);
+                    if !over {
+                        c.dock.hide = c.dock.hide.map(|_| false);
+                    }
+                });
+            }
+            y += 34.0;
+            let only = self.config.dock.only_covering;
+            if over {
+                if self.ui.switch(&self.c, id("covering", 0), [x, y, w, 30.0], lang.only_covering(), only) {
+                    self.change(None, |c, _, _| c.dock.only_covering = !only);
+                }
+                y += 34.0;
+            }
+            let text = match (over, only) {
+                (false, _) => t("As janelas param antes da doca, como na barra do Windows.", "Windows stop before the dock, as with the taskbar of Windows."),
+                (_, false) => t("Não tira espaço da tela, e se esconde quando uma janela ocupa tudo. O mouse na borda chama de volta.", "Takes no room of the screen, and goes away when a window fills it. The mouse on the edge brings it back."),
+                _ => t("Com uma janela na tela toda, a doca olha o que está embaixo dela: vazio, continua ali; texto, botão ou imagem, sai da frente. O mouse na borda chama de volta.", "With a window over the whole screen, the dock looks at what is under it: nothing there, it stays; text, a button or a picture, it gets out of the way. The mouse on the edge brings it back."),
+            };
+            y += self.c.lines(text, 12.5, Some(self.ui.t.dim), x, y, w) + 14.0;
+        }
         if !s.loose() {
             let th = self.ui.t;
             y += self.c.lines(t("Este estilo ocupa a barra inteira, então aqui só a cor muda.", "This style fills the whole taskbar, so only its color changes."), 13.0, Some(th.dim), x, y, w) + 12.0;
@@ -937,6 +965,20 @@ impl View {
             self.change(Some(text), |to, _, _| (to.monitors, to.mine, to.worn) = (c.monitors, c.mine, c.worn));
         }
         y + 38.0
+    }
+
+    /// The piece of the clock and of the icons beside it.
+    fn corner(&mut self, x: f32, mut y: f32, w: f32) -> f32 {
+        let lang = self.lang;
+        let t = |pt, en| lang.t(pt, en);
+        let l = self.look();
+        let a = l.adjusted();
+        let (height, corners, gap) = if l.style.dock() { (42.0, 19.0, 5.0) } else { (a.height.unwrap_or(42.0).round(), a.corners.unwrap_or(19.0).round(), a.gap.unwrap_or(5.0).round()) };
+        y = self.value(t("Altura do canto", "Corner height"), " px", x, y, w, a.tray_height, height, [28.0, 46.0], |a, v| a.tray_height = v);
+        y = self.value(t("Arredondado do canto", "Corner roundness"), " px", x, y, w, a.tray_corners, corners.min(23.0), [0.0, 23.0], |a, v| a.tray_corners = v);
+        y = self.value(t("Folga antes dos ícones", "Room before the icons"), " px", x, y, w, a.tray_pad, 9.0, [0.0, 40.0], |a, v| a.tray_pad = v);
+        y = self.value(t("Distância da ponta", "Distance from the end"), " px", x, y, w, a.tray_gap, gap.min(12.0), [0.0, 12.0], |a, v| a.tray_gap = v);
+        y
     }
 
     fn color(&mut self, x: f32, mut y: f32, w: f32) -> f32 {
@@ -1328,6 +1370,6 @@ mod test {
 #[cfg(feature = "photo")]
 impl View {
     pub fn part(&mut self, i: usize) {
-        self.open = Some([Part::Color, Part::Scenes, Part::Keys, Part::Program][i]);
+        self.open = Some([Part::Color, Part::Scenes, Part::Keys, Part::Program, Part::Corner, Part::Shape][i]);
     }
 }

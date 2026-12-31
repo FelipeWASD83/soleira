@@ -47,6 +47,8 @@ pub enum Act {
     Looks(Kind),
     Look(Kind, Option<&'static str>),
     Hide(bool),
+    Over(bool),
+    Covering(bool),
 }
 #[derive(Clone, Debug)]
 pub enum Show {
@@ -179,9 +181,11 @@ impl Sheet {
         let (open, shut): (Vec<&Found>, Vec<&Found>) = list.iter().partition(|p| !p.windows.is_empty());
         Content::Menu(open.into_iter().chain(shut).map(|p| Line::Row(p.name.clone(), Act::Program(p.id.clone()), !p.windows.is_empty())).collect())
     }
-    pub fn dock(l: Lang, hides: bool) -> Content {
+    pub fn dock(l: Lang, hides: bool, over: bool, covering: bool) -> Content {
         let icons = Kind::ALL.into_iter().map(|k| Line::Row(l.look_of(k).into(), Act::Looks(k), false));
-        Content::Menu(icons.chain([Line::Cut, Line::Row(l.hide_itself().into(), Act::Hide(!hides), hides)]).collect())
+        let floats = over && !hides;
+        let only = floats.then(|| Line::Row(l.only_covering().into(), Act::Covering(!covering), covering));
+        Content::Menu(icons.chain([Line::Cut, Line::Row(l.over_windows().into(), Act::Over(!over), floats)]).chain(only).chain([Line::Row(l.hide_itself().into(), Act::Hide(!hides), hides)]).collect())
     }
     pub fn looks(l: Lang, k: Kind, side: u32, list: &[(Option<&'static str>, Tile)], now: Option<&'static str>) -> Content {
         Content::Looks(side, list.iter().map(|(n, t)| (t.clone(), l.look(*n), Act::Look(k, *n), *n == now)).collect())
@@ -637,7 +641,7 @@ impl Sheet {
         pieces[0] = Some(e);
         let mut free = [0.0; MOST];
         free[0] = 1.0;
-        self.pane.paint(&Picture { pieces, free, radius: [self.round.x; MOST], levels, glass: 0.0, plate: ([0.0; 4], 0.0, 0.0) })?;
+        self.pane.paint(&Picture { pieces, free, radius: [self.round.x; MOST], levels, glass: 0.0, plate: ([0.0; 4], 0.0, 0.0), ends: [0.0, self.pane.size().Width as f32] })?;
         self.clip.SetLeft(e[0])?;
         self.clip.SetTop(e[1])?;
         self.clip.SetRight(e[2])?;

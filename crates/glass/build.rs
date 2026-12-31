@@ -8,7 +8,7 @@ fn main() {
     let source = std::fs::read("src/glass.hlsl").unwrap();
     let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
     let bytes = |b: &ID3DBlob| unsafe { std::slice::from_raw_parts(b.GetBufferPointer() as *const u8, b.GetBufferSize()).to_vec() };
-    for (entry, target) in [("vs_full", "vs_5_0"), ("ps_desk", "ps_5_0"), ("ps_down", "ps_5_0"), ("ps_glass", "ps_5_0"), ("vs_mark", "vs_5_0"), ("ps_mark", "ps_5_0")] {
+    for (entry, target) in [("vs_full", "vs_5_0"), ("ps_desk", "ps_5_0"), ("ps_down", "ps_5_0"), ("ps_glass", "ps_5_0"), ("vs_mark", "vs_5_0"), ("ps_mark", "ps_5_0"), ("ps_busy", "ps_5_0")] {
         let (e, t) = (format!("{entry}\0"), format!("{target}\0"));
         let (mut code, mut errors) = (None, None);
         let done = unsafe {

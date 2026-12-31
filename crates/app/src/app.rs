@@ -6,7 +6,7 @@ use crate::keys;
 use crate::mine::Pick;
 use crate::preview;
 use crate::desk::Desk;
-use crate::dress::{Dress, home};
+use crate::dress::Dress;
 use crate::ears::{Ears, Event, pump};
 use crate::guard;
 use crate::palette::Palette;
@@ -18,7 +18,7 @@ use crate::words::Lang;
 use soleira_glass::card::Card;
 use soleira_glass::gpu::lost;
 use soleira_glass::monitor::{self, Monitor};
-use soleira_shell::bars::{self, Bar, Side};
+use soleira_shell::bars::{self, Bar, Side, home};
 use crate::works::Job;
 use soleira_shell::jump::Jump;
 use soleira_shell::paper;
@@ -58,6 +58,8 @@ const LOSE: PCWSTR = w!("Local\\Soleira.Lose");
 
 /// Between two readings of the buttons, in milliseconds. It grows while nothing changes: some titles never rest.
 const LULL: u64 = 180;
+/// How long a style stays as it is after somebody changed it, whatever is against the bar.
+const SHOWN: Duration = Duration::from_millis(4000);
 /// How long a dock takes to go away when the bar of Windows comes back.
 const LEAVE: Duration = Duration::from_millis(130);
 /// Between two looks at a wallpaper that moves, in milliseconds. One that does not move is looked at only when it changes.
@@ -100,8 +102,12 @@ pub enum Later {
     Shed,
     /// what the person is doing on each monitor
     Scene,
+    /// whether a dock that floats has to get out of the way, or to come back
+    Tuck,
     /// the colors of the wallpaper
     Paper,
+    /// what was changed was seen enough
+    Dressed,
     /// the window that is trying a style may have ended
     Trying,
 }
@@ -143,10 +149,12 @@ pub struct App {
     guard: Option<std::process::Child>,
     pub dresses: Vec<Dress>,
     leaving: Vec<Dress>,
-    monitors: Vec<Monitor>,
+    pub monitors: Vec<Monitor>,
     colors: Vec<DisplayInformation>,
     /// what is going on over each bar
-    scenes: HashMap<isize, Settle>,
+    pub scenes: HashMap<isize, Settle>,
+    /// whether a window fills the monitor of each bar
+    pub fills: HashMap<isize, Settle>,
     papers: HashMap<isize, Palette>,
     /// since when a wallpaper that moves comes black, or does not come
     blank: HashMap<isize, Instant>,
@@ -163,6 +171,8 @@ pub struct App {
     /// the ones that a thread is making ready
     coming: Vec<LUID>,
     pub around: Around,
+    /// when the window last changed something
+    changed: Option<Instant>,
     pub calm: bool,
     awake: bool,
     pub later: Vec<(Later, Instant)>,
@@ -212,6 +222,7 @@ impl App {
                 monitors: vec![],
                 colors: vec![],
                 scenes: HashMap::new(),
+                fills: HashMap::new(),
                 papers: HashMap::new(),
                 blank: HashMap::new(),
                 painting: None,
@@ -222,6 +233,7 @@ impl App {
                 cards: vec![],
                 coming: vec![],
                 around: around::look(),
+                changed: None,
                 calm: around::calm(),
                 awake: true,
                 later: vec![],
@@ -304,6 +316,7 @@ impl App {
         self.dresses.clear();
         self.cards.clear();
         self.scenes.clear();
+        self.fills.clear();
         (self.player, self.song) = (None, None);
         self.later.clear();
         if let Some(mut g) = self.guard.take() {
@@ -361,7 +374,7 @@ impl App {
                 Settle::now(first)
             }).now;
             let look = self.config.look_of(&m, &self.monitors);
-            let (style, adjust) = worn(&look, scene, self.around.light);
+            let (style, adjust) = worn(&look, self.as_worn(&look, scene), self.around.light);
             let around = self.around_of(&m);
             let known = old.iter().position(|d| d.bar.hwnd == bar.hwnd);
             let mut dress = match known {
@@ -381,6 +394,7 @@ impl App {
                             // the parts are still right, or nearly: better than one block for an instant
                             if m.scale == old[i].monitor.scale && bar.rect == old[i].bar.rect {
                                 if style.dock() == old[i].style.dock() {
+                                    d.stays(&old[i]);
                                     d.know(old[i].parts.clone());
                                     d.land();
                                 } else {
@@ -410,6 +424,7 @@ impl App {
                 d.trim(true);
             }
         }
+        self.desk.reopen = true;
         self.serve();
         // what is new is on the screen only with the next frame of Windows: gone before that, for an instant there was nothing
         if !old.is_empty() {
@@ -438,20 +453,33 @@ impl App {
         let light = self.around.light;
         Around { paper: self.papers.get(&(m.handle.0 as isize)).map(|p| p.pair(light)), song: self.song.map(|p| p.pair(light)), ..self.around }
     }
+    /// The scene as far as the clothes go. While somebody changes a style it is seen as it is, and not as what it becomes against
+    /// a window: the numbers of glass do nothing in frost. A dock that floats has nothing against it either.
+    fn as_worn(&self, look: &Look, scene: Scene) -> Scene {
+        let trying = self.config.preview || self.changed.is_some_and(|t| t.elapsed() < SHOWN);
+        let floats = look.style.dock() && self.config.dock.over() && !self.desk.hides;
+        let asked = look.when.get(&name_of(look.style)).is_some_and(|w| w.window.is_some());
+        if scene == Scene::Window && (trying || floats && !asked) { Scene::Free } else { scene }
+    }
     /// The same bars, in what they should be wearing now.
     fn change(&mut self) {
         for i in 0..self.dresses.len() {
             let m = self.dresses[i].monitor.clone();
             let scene = self.scenes.get(&(self.dresses[i].bar.hwnd.0 as isize)).map_or(Scene::Free, |s| s.now);
-            let (style, adjust) = worn(&self.config.look_of(&m, &self.monitors), scene, self.around.light);
+            let look = self.config.look_of(&m, &self.monitors);
+            let (style, adjust) = worn(&look, self.as_worn(&look, scene), self.around.light);
             let around = self.around_of(&m);
             self.dresses[i].wear(style, adjust, around);
+        }
+        // the icons, the height and the corners of a dock are its own to change
+        if self.dresses.iter().any(|d| d.dock.is_some()) {
+            self.serve();
         }
     }
     /// Is something against a bar? It is believed after it lasts, and never while a window is in the hand of somebody.
     fn scene(&mut self) {
         // a look that does not change has nothing to look for
-        let moves: Vec<bool> = self.dresses.iter().map(|d| !d.covered && !self.config.look_of(&d.monitor, &self.monitors).steady).collect();
+        let moves: Vec<bool> = self.dresses.iter().map(|d| d.over || !d.covered && !self.config.look_of(&d.monitor, &self.monitors).steady).collect();
         if !moves.contains(&true) {
             crate::ears::follow_only(&[]);
             return;
@@ -473,10 +501,17 @@ impl App {
                 log(&format!("{}: {seen:?}", d.monitor.name));
             }
             next = [next, settle.wait(now)].into_iter().flatten().min();
+            if d.over {
+                let fills = bars::filled(&list, d.side, &d.monitor.rect, d.monitor.handle);
+                let settle = self.fills.entry(d.bar.hwnd.0 as isize).or_default();
+                settle.see(if seen == Scene::Panel { seen } else if fills { Scene::Window } else { Scene::Free }, now);
+                next = [next, settle.wait(now)].into_iter().flatten().min();
+            }
         }
         if changed {
             self.change();
         }
+        self.tuck();
         if let Some(t) = next {
             self.after(Later::Scene, t.as_millis() as u64 + 1);
         }
@@ -592,6 +627,7 @@ impl App {
             self.ears.deaf();
             self.dresses.clear();
             self.scenes.clear();
+            self.fills.clear();
             self.desk.forget_bars();
         }
         self.piece = Piece::Out;
@@ -833,6 +869,10 @@ impl App {
             self.after(Later::Trying, 1500);
         }
         let old = std::mem::replace(&mut self.config, next);
+        if self.config.preview || self.config.monitors != old.monitors {
+            self.changed = Some(Instant::now());
+            self.after(Later::Dressed, SHOWN.as_millis() as u64 + 20);
+        }
         self.lang = Lang::of(&self.config.lang);
         self.arm();
         let c = &self.config;
@@ -977,6 +1017,9 @@ impl App {
                     self.after(Later::Refresh, 80);
                 } else {
                     self.settle();
+                    if self.dresses.iter().any(Dress::astray) {
+                        self.after(Later::Tuck, 60);
+                    }
                 }
             }
             Event::Parts(bar, p) => {
@@ -1039,6 +1082,7 @@ impl App {
                 }
                 self.after(Later::Glass, 0);
             }
+            Event::Under(bar, turn, busy) => self.found(bar, turn, busy),
             Event::Eye(bar, turn, eye) => {
                 if let Some(d) = self.dresses.iter_mut().find(|d| d.bar.hwnd.0 as isize == bar)
                     && let Err(e) = d.sees(turn, eye)
@@ -1084,6 +1128,8 @@ impl App {
                 Later::Shed => self.leaving.clear(),
                 Later::Scene => self.scene(),
                 Later::Paper => self.ask_paper(),
+                Later::Tuck => self.tuck(),
+                Later::Dressed => self.change(),
                 Later::Trying => {
                     if self.config.preview {
                         if preview::read().is_none() { self.reload() } else { self.after(Later::Trying, 1500) }
